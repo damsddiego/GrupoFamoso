@@ -989,6 +989,14 @@ class SngReturnLine(models.Model):
         help="Fecha de emisión de la factura original no cargada. Se completa "
              "automáticamente desde la clave si es posible.",
     )
+    legacy_sale = fields.Boolean(
+        string="Venta del sistema anterior",
+        copy=False,
+        help="La venta se facturó en el sistema anterior y no hay historial en "
+             "Odoo contra el cual validar la cantidad. Permite confirmar y recibir "
+             "la devolución sin la clave; el Gerente de Devoluciones la escribe "
+             "después, antes de generar la nota de crédito.",
+    )
     invoice_editable = fields.Boolean(
         string="Puede editar factura",
         compute="_compute_invoice_editable",
@@ -1310,6 +1318,8 @@ class SngReturnLine(models.Model):
                 )
             except ValueError:
                 pass
+        if clave:
+            self.legacy_sale = True
 
     @api.onchange("invoice_id")
     def _onchange_invoice_id(self):
@@ -1317,10 +1327,16 @@ class SngReturnLine(models.Model):
         if self.invoice_id:
             self.not_loaded_invoice = False
             self.not_loaded_invoice_date = False
+            self.legacy_sale = False
 
-    @api.constrains("not_loaded_invoice", "not_loaded_invoice_date", "invoice_id")
+    @api.constrains("not_loaded_invoice", "not_loaded_invoice_date", "invoice_id", "legacy_sale")
     def _check_not_loaded_invoice(self):
         for line in self:
+            if line.legacy_sale and line.invoice_id:
+                raise ValidationError(_(
+                    "La línea de %(product)s no puede ser venta del sistema anterior "
+                    "y tener a la vez una factura de origen del sistema."
+                ) % {"product": line.product_id.display_name})
             if not line.not_loaded_invoice:
                 continue
             if line.invoice_id:
@@ -1380,7 +1396,7 @@ class SngReturnLine(models.Model):
             raise ValidationError(_("Debe seleccionar un producto."))
         # Venta hecha en un sistema anterior: no existe trazabilidad en Odoo
         # contra la cual validar el disponible.
-        if not self.invoice_id and self.not_loaded_invoice:
+        if not self.invoice_id and (self.not_loaded_invoice or self.legacy_sale):
             return
         if self.quantity > self.available_return_qty:
             if self.invoice_id:
@@ -1388,7 +1404,11 @@ class SngReturnLine(models.Model):
                     "invoice": self.invoice_id.display_name,
                 }
             else:
-                source = _("segun las ordenes facturadas del cliente")
+                source = _(
+                    "segun las ordenes facturadas del cliente. Si la venta se "
+                    "facturó en el sistema anterior, marque «Venta del sistema "
+                    "anterior» en la línea"
+                )
             raise ValidationError(
                 _(
                     "La cantidad a devolver de %(product)s (%(qty)s) excede lo disponible "
@@ -1435,12 +1455,19 @@ class SngReturnLine(models.Model):
     def write(self, vals):
         if ORIGIN_INVOICE_FIELDS & set(vals):
             self._check_invoice_manager_access()
+            # Con factura del sistema deja de ser venta del sistema anterior.
+            if vals.get("invoice_id"):
+                vals = dict(vals, legacy_sale=False)
+        # La marca de venta del sistema anterior acompaña al documento de origen.
+        origin_fields = ORIGIN_INVOICE_FIELDS | (
+            {"legacy_sale"} if ORIGIN_INVOICE_FIELDS & set(vals) else set()
+        )
         for line in self:
             if line.state == "confirmed":
                 # Sobre una linea confirmada solo se admite fijar la factura de
                 # origen (del sistema o no cargada) y refrescar la sugerencia
                 # automatica.
-                if set(vals) - ORIGIN_INVOICE_FIELDS - SUGGESTION_FIELDS:
+                if set(vals) - origin_fields - SUGGESTION_FIELDS:
                     raise UserError(_(
                         "Después de confirmar la devolución solo puede modificar la factura "
                         "de origen."

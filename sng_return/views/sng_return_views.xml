@@ -144,6 +144,7 @@
                                            domain="[('sale_ok', '=', True), '|', ('company_id', '=', False), ('company_id', '=', parent.company_id)]"/>
                                     <field name="invoice_editable" column_invisible="1"/>
                                     <field name="invoice_id" optional="show" readonly="not invoice_editable"/>
+                                    <field name="legacy_sale" optional="show" readonly="invoice_id != False"/>
                                     <field name="not_loaded_invoice" optional="show"
                                            readonly="not invoice_editable or invoice_id != False"/>
                                     <field name="not_loaded_invoice_date" optional="hide"
@@ -191,6 +192,7 @@
                                                    domain="[('sale_ok', '=', True), '|', ('company_id', '=', False), ('company_id', '=', parent.company_id)]"/>
                                             <field name="invoice_editable" invisible="1"/>
                                             <field name="invoice_id" readonly="not invoice_editable"/>
+                                            <field name="legacy_sale" readonly="invoice_id != False"/>
                                             <field name="not_loaded_invoice" readonly="not invoice_editable"
                                                    invisible="invoice_id != False"/>
                                             <field name="not_loaded_invoice_date" readonly="not invoice_editable"
@@ -248,6 +250,7 @@
                                     <field name="product_id" readonly="1"/>
                                     <field name="invoice_editable" column_invisible="1"/>
                                     <field name="invoice_id" optional="show" readonly="not invoice_editable"/>
+                                    <field name="legacy_sale" optional="show" readonly="1"/>
                                     <field name="not_loaded_invoice" optional="show"
                                            readonly="not invoice_editable or invoice_id != False"/>
                                     <field name="not_loaded_invoice_date" optional="hide"

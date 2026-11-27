@@ -307,6 +307,96 @@ class TestSngReturnStock(TransactionCase):
         other_move = moves - legacy_move
         self.assertEqual(other_move.reversed_entry_id, self.invoice)
 
+    def _producto_sistema_anterior(self):
+        return self.env["product.product"].create({
+            "name": "Producto de venta vieja",
+            "is_storable": True,
+            "list_price": 50.0,
+            "property_account_income_id": self.income_account.id,
+        })
+
+    def test_venta_sistema_anterior_se_recibe_y_la_clave_va_despues(self):
+        # Bodega recibe la mercaderia sin la clave; el Gerente la escribe
+        # despues y genera la nota de credito.
+        clave = (
+            "506" + "150125" + "310123456789"
+            + "001" + "00001" + "01" + "0000000123" + "1" + "12345678"
+        )
+        bodega = self.env["res.users"].create({
+            "name": "Bodega devoluciones",
+            "login": "bodega_devoluciones_prueba",
+            "company_id": self.company.id,
+            "company_ids": [(6, 0, self.company.ids)],
+            "groups_id": [(6, 0, [
+                self.env.ref("base.group_user").id,
+                self.env.ref("stock.group_stock_user").id,
+                self.env.ref("sng_return.group_sng_return_supervisor").id,
+            ])],
+        })
+        product_legacy = self._producto_sistema_anterior()
+        customer_return = self.env["sng.return"].with_user(bodega).create({
+            "partner_id": self.partner.id,
+            "company_id": self.company.id,
+            "reason_id": self.reason.id,
+            "line_ids": [(0, 0, {
+                "product_id": product_legacy.id,
+                "quantity": 2.0,
+                "legacy_sale": True,
+            })],
+        })
+        customer_return.action_confirm()
+        customer_return._confirm_with_warehouse(self.warehouse)
+        self.assertEqual(customer_return.state, "confirmed")
+        # Lo que sigue lo hace el Gerente de Devoluciones.
+        customer_return = customer_return.with_env(self.env)
+
+        picking = customer_return.picking_id
+        for move in picking.move_ids:
+            move.quantity = move.product_uom_qty
+        picking.button_validate()
+        customer_return.invalidate_recordset(["receipt_complete", "receipt_state"])
+
+        with self.assertRaises(UserError):
+            customer_return.action_generate_credit_note()
+        with self.assertRaises(AccessError):
+            customer_return.line_ids.with_user(bodega).write({"not_loaded_invoice": clave})
+
+        customer_return.line_ids.write({
+            "not_loaded_invoice": clave,
+            "not_loaded_invoice_date": "2025-01-15",
+        })
+        action = customer_return.action_generate_credit_note()
+        credit_note = self.env["account.move"].browse(action["res_id"])
+
+        self.assertEqual(credit_note.not_loaded_invoice, clave)
+        self.assertEqual(str(credit_note.not_loaded_invoice_date), "2025-01-15")
+        self.assertEqual(credit_note.reference_code_id.code, "06")
+        self.assertEqual(credit_note.invoice_line_ids.quantity, 2.0)
+
+    def test_sin_marca_y_sin_ventas_no_se_confirma(self):
+        customer_return = self.env["sng.return"].create({
+            "partner_id": self.partner.id,
+            "company_id": self.company.id,
+            "reason_id": self.reason.id,
+            "line_ids": [(0, 0, {
+                "product_id": self._producto_sistema_anterior().id,
+                "quantity": 1.0,
+            })],
+        })
+
+        with self.assertRaisesRegex(ValidationError, "sistema anterior"):
+            customer_return.action_confirm()
+
+    def test_marca_sistema_anterior_excluye_factura_de_odoo(self):
+        customer_return = self._create_return()
+
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            customer_return.line_ids.legacy_sale = True
+
+        customer_return.line_ids.write({"invoice_id": False, "legacy_sale": True})
+        customer_return.line_ids.invoice_id = self.invoice
+        self.assertFalse(customer_return.line_ids.legacy_sale)
+
     def test_available_quantity_with_and_without_invoice(self):
         customer_return = self._create_return()
         line = customer_return.line_ids
