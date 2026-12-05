@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="view_sng_ruteros_faltante_list" model="ir.ui.view">
+        <field name="name">sng.ruteros.faltante.list</field>
+        <field name="model">sng.ruteros.faltante</field>
+        <field name="arch" type="xml">
+            <list string="Faltantes de ruteros" create="false"
+                  decoration-muted="cantidad_efectiva == 0">
+                <field name="fecha"/>
+                <field name="product_id"/>
+                <field name="categ_id" optional="hide"/>
+                <field name="partner_id" optional="show"/>
+                <field name="vendedor_id" optional="show"/>
+                <field name="cantidad_perdida" sum="Total"/>
+                <field name="cantidad_disponible" optional="hide"/>
+                <field name="cantidad_recuperada" optional="hide" sum="Total"/>
+                <field name="cantidad_efectiva" sum="Total"/>
+                <field name="precio_unitario" optional="hide"/>
+                <field name="monto_perdido" sum="Total"/>
+                <field name="origen" widget="badge"
+                       decoration-info="origen == 'tableta'"
+                       decoration-warning="origen == 'rechazo_odoo'"/>
+                <field name="pantalla" optional="hide"/>
+                <field name="sale_order_id" optional="show"/>
+                <field name="warehouse_id" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sng_ruteros_faltante_form" model="ir.ui.view">
+        <field name="name">sng.ruteros.faltante.form</field>
+        <field name="model">sng.ruteros.faltante</field>
+        <field name="arch" type="xml">
+            <form string="Faltante" create="false">
+                <sheet>
+                    <group>
+                        <group string="Qué faltó">
+                            <field name="product_id"/>
+                            <field name="categ_id"/>
+                            <field name="cantidad_perdida"/>
+                            <field name="cantidad_disponible"/>
+                            <field name="cantidad_recuperada" invisible="not sale_order_id"/>
+                            <field name="cantidad_efectiva"/>
+                            <field name="precio_unitario"/>
+                            <field name="monto_perdido"/>
+                        </group>
+                        <group string="Dónde">
+                            <field name="fecha"/>
+                            <field name="partner_id"/>
+                            <field name="vendedor_id"/>
+                            <field name="origen"/>
+                            <field name="pantalla"/>
+                            <field name="sale_order_id"/>
+                            <field name="warehouse_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="sng_uuid" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_sng_ruteros_faltante_pivot" model="ir.ui.view">
+        <field name="name">sng.ruteros.faltante.pivot</field>
+        <field name="model">sng.ruteros.faltante</field>
+        <field name="arch" type="xml">
+            <pivot string="Faltantes de ruteros" sample="1">
+                <field name="product_id" type="row"/>
+                <field name="fecha" interval="month" type="col"/>
+                <field name="cantidad_efectiva" type="measure"/>
+                <field name="monto_perdido" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_sng_ruteros_faltante_graph" model="ir.ui.view">
+        <field name="name">sng.ruteros.faltante.graph</field>
+        <field name="model">sng.ruteros.faltante</field>
+        <field name="arch" type="xml">
+            <graph string="Faltantes de ruteros" type="bar" sample="1">
+                <field name="fecha" interval="month"/>
+                <field name="monto_perdido" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_sng_ruteros_faltante_search" model="ir.ui.view">
+        <field name="name">sng.ruteros.faltante.search</field>
+        <field name="model">sng.ruteros.faltante</field>
+        <field name="arch" type="xml">
+            <search string="Buscar faltantes">
+                <field name="product_id"/>
+                <field name="categ_id"/>
+                <field name="partner_id"/>
+                <field name="vendedor_id"/>
+                <field name="sale_order_id"/>
+                <filter string="Sin recuperar" name="sin_recuperar"
+                        domain="[('cantidad_efectiva', '>', 0)]"/>
+                <separator/>
+                <filter string="Desde la tableta" name="origen_tableta"
+                        domain="[('origen', '=', 'tableta')]"/>
+                <filter string="Rechazo de Odoo" name="origen_rechazo"
+                        domain="[('origen', '=', 'rechazo_odoo')]"/>
+                <separator/>
+                <filter string="Fecha" name="filtro_fecha" date="fecha"/>
+                <group expand="0" string="Agrupar por">
+                    <filter string="Producto" name="group_producto" context="{'group_by': 'product_id'}"/>
+                    <filter string="Categoría" name="group_categ" context="{'group_by': 'categ_id'}"/>
+                    <filter string="Vendedor" name="group_vendedor" context="{'group_by': 'vendedor_id'}"/>
+                    <filter string="Compañía" name="group_company" context="{'group_by': 'company_id'}"/>
+                    <filter string="Origen" name="group_origen" context="{'group_by': 'origen'}"/>
+                    <filter string="Mes" name="group_mes" context="{'group_by': 'fecha:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_sng_ruteros_faltante" model="ir.actions.act_window">
+        <field name="name">Faltantes de ruteros</field>
+        <field name="res_model">sng.ruteros.faltante</field>
+        <field name="view_mode">pivot,graph,list,form</field>
+        <field name="search_view_id" ref="view_sng_ruteros_faltante_search"/>
+        <field name="context">{'search_default_sin_recuperar': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Todavía no hay faltantes registrados</p>
+            <p>Los registra la app de ruteros cuando un cliente pide más de lo que hay
+               en stock, o cuando Odoo rechaza la entrega de una venta por falta de stock.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_sng_ruteros_faltante_stock"
+              name="Faltantes de ruteros"
+              parent="stock.menu_warehouse_report"
+              action="action_sng_ruteros_faltante"
+              sequence="275"
+              groups="stock.group_stock_user"/>
+
+    <menuitem id="menu_sng_ruteros_faltante_sale"
+              name="Faltantes de ruteros"
+              parent="sale.menu_sale_report"
+              action="action_sng_ruteros_faltante"
+              sequence="90"
+              groups="sales_team.group_sale_salesman"/>
+</odoo>
