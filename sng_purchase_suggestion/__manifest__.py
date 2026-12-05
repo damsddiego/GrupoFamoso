@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "Reporte de Sugerido de Compras",
-    "version": "18.0.1.0.0",
+    "version": "18.0.1.1.0",
     "category": "Inventory/Reporting",
     "summary": "Reporte de inventario, ventas entregadas, demanda y sugerido de compras.",
     "description": """
