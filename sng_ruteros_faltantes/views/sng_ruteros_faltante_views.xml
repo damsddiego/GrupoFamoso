@@ -5,7 +5,7 @@
         <field name="name">sng.ruteros.faltante.list</field>
         <field name="model">sng.ruteros.faltante</field>
         <field name="arch" type="xml">
-            <list string="Faltantes de ruteros" create="false"
+            <list string="Faltantes de ruteros" create="false" edit="false"
                   decoration-muted="cantidad_efectiva == 0">
                 <field name="fecha"/>
                 <field name="product_id"/>
@@ -33,7 +33,7 @@
         <field name="name">sng.ruteros.faltante.form</field>
         <field name="model">sng.ruteros.faltante</field>
         <field name="arch" type="xml">
-            <form string="Faltante" create="false">
+            <form string="Faltante" create="false" edit="false">
                 <sheet>
                     <group>
                         <group string="Qué faltó">

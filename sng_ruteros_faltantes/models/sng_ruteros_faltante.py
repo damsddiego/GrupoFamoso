@@ -18,7 +18,6 @@ class SngRuterosFaltante(models.Model):
     _name = 'sng.ruteros.faltante'
     _description = 'Faltante de rutero (venta perdida por falta de stock)'
     _order = 'fecha desc, id desc'
-    _check_company_auto = True
 
     # Generado por la tableta: clave de idempotencia. Si llega de nuevo, se
     # REEMPLAZAN los datos (el vendedor corrigió la cantidad o un reintento
@@ -40,7 +39,8 @@ class SngRuterosFaltante(models.Model):
         string='Precio unitario', digits='Product Price',
         help='Sin IVA, con el descuento del cliente y sin promociones.')
     monto_perdido = fields.Float(
-        string='Monto perdido', compute='_compute_monto', store=True, digits='Account')
+        string='Monto perdido', compute='_compute_monto', store=True, digits='Account',
+        help='Demanda perdida (descontado lo recuperado) por el precio unitario.')
     partner_id = fields.Many2one('res.partner', string='Cliente', index=True)
     vendedor_id = fields.Many2one('res.partner', string='Vendedor', index=True)
     origen = fields.Selection(
@@ -65,20 +65,26 @@ class SngRuterosFaltante(models.Model):
         ('sng_uuid_unico', 'unique(sng_uuid)', 'Ya existe un faltante con ese UUID.'),
     ]
 
-    @api.depends('cantidad_perdida', 'precio_unitario')
+    @api.depends('cantidad_efectiva', 'precio_unitario')
     def _compute_monto(self):
         for rec in self:
-            rec.monto_perdido = rec.cantidad_perdida * rec.precio_unitario
+            rec.monto_perdido = rec.cantidad_efectiva * rec.precio_unitario
 
     @api.depends('cantidad_perdida', 'product_id', 'sale_order_id.order_line.qty_delivered',
-                 'sale_order_id.order_line.product_id')
+                 'sale_order_id.order_line.product_uom_qty', 'sale_order_id.order_line.product_id')
     def _compute_recuperado(self):
         for rec in self:
             recuperada = 0.0
             if rec.sale_order_id:
                 lineas = rec.sale_order_id.order_line.filtered(
                     lambda l: l.product_id == rec.product_id)
-                recuperada = min(sum(lineas.mapped('qty_delivered')), rec.cantidad_perdida)
+                pedido = sum(lineas.mapped('product_uom_qty'))
+                entregado = sum(lineas.mapped('qty_delivered'))
+                # Solo cuenta como recuperado lo entregado por encima de lo
+                # que sí había (pedido − perdida): entregar lo disponible y
+                # cerrar sin pendiente NO recupera la pérdida.
+                recuperada = min(max(entregado - (pedido - rec.cantidad_perdida), 0.0),
+                                 rec.cantidad_perdida)
             rec.cantidad_recuperada = recuperada
             rec.cantidad_efectiva = max(rec.cantidad_perdida - recuperada, 0.0)
 

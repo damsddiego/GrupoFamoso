@@ -61,19 +61,41 @@ class TestFaltante(TransactionCase):
         f = self.Faltante.create(self._vals(cantidad_perdida=3.0, precio_unitario=1000.0))
         self.assertEqual(f.monto_perdido, 3000.0)
 
+    def _orden(self, pedido):
+        return self.env["sale.order"].create(
+            {
+                "partner_id": self.cliente.id,
+                "company_id": self.company.id,
+                "order_line": [(0, 0, {"product_id": self.producto.id, "product_uom_qty": pedido})],
+            }
+        )
+
+    def test_entrega_parcial_de_lo_disponible_no_recupera(self):
+        # Pidió 10, había 6: se pierden 4. La oficina entrega solo los 6.
+        orden = self._orden(10.0)
+        f = self.Faltante.create(
+            self._vals(sng_uuid="r-2-1", origen="rechazo_odoo", sale_order_id=orden.id,
+                       cantidad_perdida=4.0, precio_unitario=100.0)
+        )
+        orden.order_line.qty_delivered = 6.0
+        f.invalidate_recordset()
+        self.assertEqual(f.cantidad_recuperada, 0.0)
+        self.assertEqual(f.cantidad_efectiva, 4.0)
+        self.assertEqual(f.monto_perdido, 400.0)
+        # Llegó stock y se entregaron 8: se recuperan 2
+        orden.order_line.qty_delivered = 8.0
+        f.invalidate_recordset()
+        self.assertEqual(f.cantidad_recuperada, 2.0)
+        self.assertEqual(f.cantidad_efectiva, 2.0)
+        self.assertEqual(f.monto_perdido, 200.0)
+
     def test_ids_inexistentes_no_rompen(self):
         f = self.Faltante.create(self._vals(partner_id=2147483000, sale_order_id=2147483000))
         self.assertFalse(f.partner_id)
         self.assertFalse(f.sale_order_id)
 
     def test_recuperado_por_entrega(self):
-        orden = self.env["sale.order"].create(
-            {
-                "partner_id": self.cliente.id,
-                "company_id": self.company.id,
-                "order_line": [(0, 0, {"product_id": self.producto.id, "product_uom_qty": 5.0})],
-            }
-        )
+        orden = self._orden(5.0)  # no había nada: se pierden las 5
         f = self.Faltante.create(
             self._vals(sng_uuid="r-1-1", origen="rechazo_odoo", pantalla="sincronizacion",
                        sale_order_id=orden.id, cantidad_perdida=5.0)

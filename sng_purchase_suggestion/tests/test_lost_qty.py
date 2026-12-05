@@ -3,9 +3,6 @@ from unittest.mock import patch
 
 from odoo.tests.common import TransactionCase, tagged
 
-from odoo.addons.sng_purchase_suggestion.models.purchase_suggestion_report import (
-    PurchaseSuggestionReport,
-)
 
 
 @tagged("post_install", "-at_install")
@@ -32,8 +29,11 @@ class TestLostQty(TransactionCase):
         )
 
     def _generar(self, reporte, mapa):
+        # Clase del registro: si otro módulo (sng_ruteros_faltantes) sobrescribe
+        # el gancho, parchar la clase Python base no tendría efecto.
         with patch.object(
-            PurchaseSuggestionReport, "_get_lost_qty_map", autospec=True, return_value=mapa
+            type(self.env["purchase.suggestion.report"]), "_get_lost_qty_map",
+            autospec=True, return_value=mapa,
         ):
             reporte._generate_lines()
 
@@ -71,6 +71,3 @@ class TestLostQty(TransactionCase):
         self._generar(reporte, {self.producto.id: 7.0})
         self.assertEqual(reporte.total_lost_qty, 7.0)
 
-    def test_gancho_base_vacio(self):
-        reporte = self._reporte(self.producto)
-        self.assertEqual(reporte._get_lost_qty_map(self.producto), {})
