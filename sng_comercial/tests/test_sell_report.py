@@ -56,6 +56,62 @@ class TestSellReport(ComercialCommon):
         self.assertEqual(factura.partner_id, self.cliente)
         self.assertEqual(str(factura.date), '2031-03-05')
 
+    def _monto(self, productos):
+        self.env.flush_all()
+        self.env.invalidate_all()
+        return self.Sell._read_group([('product_id', 'in', productos.ids)], [], ['monto_out:sum'])[0][0] or 0.0
+
+    def test_sell_out_monto_sin_impuestos_y_con_descuento(self):
+        impuesto = self.company_data['default_tax_sale']
+        self.assertTrue(impuesto)
+        factura = self._facturar(self.spray, 30, '2031-03-05', publicar=False)
+        # 30 × 100 con 10 % de descuento = 2 700 sin impuestos.
+        factura.invoice_line_ids.write({'discount': 10.0, 'tax_ids': [(6, 0, impuesto.ids)]})
+        factura.action_post()
+        self.assertGreater(factura.amount_total, factura.amount_untaxed)
+        self.assertAlmostEqual(self._monto(self.spray), 2700.0, places=2)
+        # La nota de crédito resta: 4 × 100.
+        self._facturar(self.spray, 4, '2031-03-25', refund=True)
+        self.assertAlmostEqual(self._monto(self.spray), 2300.0, places=2)
+
+    def test_sell_in_no_lleva_monto(self):
+        self._recibir(self.aceite, 100, '2031-03-10')
+        self.assertEqual(self._monto(self.aceite), 0.0)
+        self.assertEqual(self._totales(self.aceite)[0], 100.0)
+
+    def _clientes(self, productos, agrupar=()):
+        self.env.flush_all()
+        self.env.invalidate_all()
+        grupos = self.Sell._read_group(
+            [('product_id', 'in', productos.ids)], list(agrupar), ['cliente_id:count_distinct'])
+        if not agrupar:
+            return grupos[0][0]
+        return {mes.strftime('%Y-%m'): clientes for mes, clientes in grupos}
+
+    def test_clientes_distintos_por_mes(self):
+        Partner = self.env['res.partner']
+        otro = Partner.create({'name': 'Otro cliente comercial test'})
+        solo_devuelve = Partner.create({'name': 'Cliente que solo devuelve'})
+        sucursal = Partner.create({'name': 'Sucursal', 'parent_id': self.cliente.id, 'type': 'invoice'})
+        self._recibir(self.spray, 50, '2031-03-01')                               # el sell in no trae cliente
+        self._facturar(self.spray, 5, '2031-03-05')
+        self._facturar(self.spray, 2, '2031-03-06')                               # mismo cliente, otra factura
+        self._facturar(self.spray, 2, '2031-03-07', cliente=sucursal)             # misma empresa
+        self._facturar(self.spray, 1, '2031-03-20', cliente=otro)
+        self._facturar(self.spray, 1, '2031-03-25', refund=True, cliente=solo_devuelve)
+        self._facturar(self.spray, 3, '2031-04-02', cliente=otro)
+        self._facturar(self.aceite, 1, '2031-04-03', cliente=otro)
+        self.assertEqual(self._clientes(self.spray, ['date:month']), {'2031-03': 2, '2031-04': 1})
+        # En todo el periodo son 2 clientes, no 2 + 1.
+        self.assertEqual(self._clientes(self.spray), 2)
+        self.assertEqual(self._clientes(self.spray + self.aceite, ['date:month']), {'2031-03': 2, '2031-04': 1})
+
+        factura = self.Sell.search([('product_id', '=', self.spray.id), ('date', '=', '2031-03-07')])
+        self.assertEqual(factura.cliente_id, self.cliente)
+        nota = self.Sell.search([('product_id', '=', self.spray.id), ('cantidad', '<', 0)])
+        self.assertEqual(nota.partner_id, solo_devuelve)
+        self.assertFalse(nota.cliente_id)
+
     def test_sell_out_solo_facturas_publicadas_y_con_orden_de_venta(self):
         self._facturar(self.aceite, 7, '2031-03-05', publicar=False)
         self._facturar(self.aceite, 9, '2031-03-05', con_ov=False)

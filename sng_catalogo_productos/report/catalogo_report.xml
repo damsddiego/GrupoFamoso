@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Sin márgenes ni encabezado de Odoo: cada página del catálogo trae los suyos -->
+    <record id="paperformat_catalogo" model="report.paperformat">
+        <field name="name">Catálogo A4 sin márgenes</field>
+        <field name="format">A4</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">0</field>
+        <field name="margin_bottom">0</field>
+        <field name="margin_left">0</field>
+        <field name="margin_right">0</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">96</field>
+        <field name="disable_shrinking" eval="True"/>
+    </record>
+
+    <!-- Sin binding: no aparece en Imprimir; se genera desde el botón o el cron -->
+    <record id="action_report_catalogo" model="ir.actions.report">
+        <field name="name">Catálogo de productos</field>
+        <field name="model">sng.catalogo</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">sng_catalogo_productos.report_catalogo</field>
+        <field name="report_file">sng_catalogo_productos.report_catalogo</field>
+        <field name="print_report_name">'Catálogo - %s' % object.name</field>
+        <field name="paperformat_id" ref="paperformat_catalogo"/>
+        <field name="groups_id" eval="[(4, ref('sales_team.group_sale_manager'))]"/>
+    </record>
+</odoo>

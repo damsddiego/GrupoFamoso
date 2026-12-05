@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.tools import SQL
+
+from .sng_comercial_sell_report import ZONA_HORARIA
 
 
 class SngComercialInventarioReport(models.Model):
@@ -90,3 +92,41 @@ class SngComercialInventarioReport(models.Model):
                     OR COALESCE(t.qty, 0) <> 0)
             """
         )
+
+    @api.model
+    def _stock_a_fechas(self, companies, fechas):
+        """Stock propio de los productos con pilar al empezar cada fecha, antes
+        de los movimientos de ese día: {(company_id, product_id, fecha): cantidad}.
+
+        No hay foto histórica del inventario, así que se reconstruye sumando los
+        movimientos hechos anteriores a la fecha (hora de Costa Rica) que entran
+        o salen de ubicaciones internas. Solo devuelve los productos que tuvieron
+        algún movimiento antes de la fecha.
+        """
+        if not companies or not fechas:
+            return {}
+        self.env.flush_all()
+        self.env.cr.execute(SQL(
+            """
+            SELECT m.company_id, m.product_id, f.fecha,
+                   SUM(CASE WHEN ld.usage = 'internal' THEN 1 ELSE -1 END
+                       * m.quantity / mu.factor * pu.factor)
+              FROM stock_move m
+              JOIN unnest(%(fechas)s::date[]) AS f(fecha)
+                   ON (m.date AT TIME ZONE 'UTC' AT TIME ZONE %(tz)s) < f.fecha
+              JOIN stock_location ls   ON ls.id = m.location_id
+              JOIN stock_location ld   ON ld.id = m.location_dest_id
+              JOIN product_product pp  ON pp.id = m.product_id
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+              JOIN uom_uom mu          ON mu.id = m.product_uom
+              JOIN uom_uom pu          ON pu.id = pt.uom_id
+             WHERE m.state = 'done'
+               AND m.company_id IN %(companias)s
+               AND pt.sng_pilar_id IS NOT NULL
+               AND (ls.usage = 'internal') <> (ld.usage = 'internal')
+             GROUP BY m.company_id, m.product_id, f.fecha
+            """,
+            fechas=list(fechas), tz=ZONA_HORARIA, companias=tuple(companies.ids),
+        ))
+        return {(company_id, product_id, fecha): cantidad
+                for company_id, product_id, fecha, cantidad in self.env.cr.fetchall()}

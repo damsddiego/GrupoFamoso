@@ -21,7 +21,7 @@
                        options="{'no_create': True, 'no_open': True}"/>
                 <field name="sng_motivo_anulacion_id"
                        invisible="not sng_control_nc or sng_devuelve_mercaderia == 'si'"
-                       required="sng_control_nc and sng_codigo_referencia == '01' and sng_devuelve_mercaderia != 'si'"
+                       required="sng_control_nc and sng_codigo_referencia in ('01', '13') and sng_devuelve_mercaderia != 'si'"
                        options="{'no_create': True, 'no_open': True}"/>
             </xpath>
 

@@ -1,6 +1,6 @@
 {
     'name': 'CR Electronic Invoice Credit Limit',
-    'version': '18.0.2.0.0',
+    'version': '18.0.2.0.1',
     'category': 'Accounting',
     'summary': 'Limit credit notes amount based on original invoice',
     'description': """

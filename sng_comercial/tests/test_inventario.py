@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from datetime import date
+
 from odoo.tests import tagged
 
 from .common import ComercialCommon
@@ -59,3 +61,31 @@ class TestInventario(ComercialCommon):
         linea = self._inventario(self.aceite)
         self.assertEqual((linea.stock, linea.bodega_grupo, linea.total), (5.0, 700.0, 705.0))
         self.assertEqual(linea.total_litros, 3525.0)
+
+    def _stock_a(self, product, *fechas, company=None):
+        company = company or self.company
+        resultado = self.Inventario._stock_a_fechas(company, [date.fromisoformat(f) for f in fechas])
+        return [resultado.get((company.id, product.id, date.fromisoformat(f)), 0.0) for f in fechas]
+
+    def test_stock_a_fechas_reconstruye_con_los_movimientos(self):
+        self._recibir(self.aceite, 10, '2031-03-10')
+        self._recibir(self.aceite, 4, '2031-03-20', devolucion=True)
+        self._recibir(self.aceite, 30, '2031-05-02')
+        self.assertEqual(
+            self._stock_a(self.aceite, '2031-03-01', '2031-03-10', '2031-03-11', '2031-04-01', '2031-06-01'),
+            [0.0, 0.0, 10.0, 6.0, 36.0])
+
+    def test_stock_a_fechas_usa_la_hora_de_costa_rica(self):
+        move = self._recibir(self.aceite, 5, '2031-03-31')
+        # 02:00 UTC del 1 de abril todavía es 31 de marzo en Costa Rica: ya estaba al empezar abril.
+        move.date = '2031-04-01 02:00:00'
+        self.assertEqual(self._stock_a(self.aceite, '2031-04-01'), [5.0])
+        move.date = '2031-04-01 07:00:00'
+        self.assertEqual(self._stock_a(self.aceite, '2031-04-01'), [0.0])
+
+    def test_stock_a_fechas_solo_productos_con_pilar_y_de_la_compania(self):
+        self._recibir(self.sin_pilar, 8, '2031-03-10')
+        self._recibir(self.aceite, 3, '2031-03-10')
+        self.assertEqual(self._stock_a(self.sin_pilar, '2031-04-01'), [0.0])
+        self.assertEqual(self._stock_a(self.aceite, '2031-04-01', company=self.other_company), [0.0])
+        self.assertEqual(self.Inventario._stock_a_fechas(self.company, []), {})

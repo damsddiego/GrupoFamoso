@@ -98,7 +98,12 @@ class TestNcControl(TransactionCase):
         self.invoice.action_post()
 
     def _codigo(self, code):
-        return self.env["reference.code"].search([("code", "=", code)], limit=1)
+        Codigo = self.env["reference.code"]
+        # Los codigos nuevos (13 a 16) pueden no estar cargados en la base.
+        return Codigo.search([("code", "=", code)], limit=1) or Codigo.create({
+            "code": code,
+            "name": "Código %s (prueba)" % code,
+        })
 
     def _asistente(self, code, invoice=None, user=None, **vals):
         invoice = invoice or self.invoice
@@ -150,7 +155,10 @@ class TestNcControl(TransactionCase):
             self.assertEqual(
                 self._codigo(code).sng_politica_devolucion, "no_devuelve", code,
             )
-        for code in ("01", "04", "99"):
+        # Uno recien creado, para probar lo que propone el codigo y no lo guardado.
+        nuevo = self.env["reference.code"].create({"code": "14", "name": "Prueba"})
+        self.assertEqual(nuevo.sng_politica_devolucion, "no_devuelve")
+        for code in ("01", "04", "13", "99"):
             self.assertEqual(
                 self._codigo(code).sng_politica_devolucion, "preguntar", code,
             )
@@ -280,6 +288,22 @@ class TestNcControl(TransactionCase):
         with self.assertRaisesRegex(UserError, "motivo de anulación"):
             credit_note.action_post()
 
+    def test_nc_de_anulacion_por_error_material_exige_motivo_al_confirmar(self):
+        credit_note = self._nota_de_credito("13", sng_devuelve_mercaderia="no")
+
+        with self.assertRaisesRegex(UserError, "motivo de anulación"):
+            credit_note.action_post()
+
+    def test_nc_que_corrige_monto_por_error_material_no_mueve_inventario(self):
+        self.assertEqual(self._asistente("14").sng_devuelve_mercaderia, "no")
+        credit_note = self._nota_de_credito("14")
+
+        credit_note.action_post()
+
+        self.assertEqual(credit_note.state, "posted")
+        self.assertFalse(credit_note.stock_return_picking_id)
+        self.assertEqual(self.order.picking_ids, self.entrega)
+
     def test_nc_por_devolucion_hecha_a_mano_no_se_puede_confirmar(self):
         credit_note = self.invoice._reverse_moves([{
             "invoice_id": self.invoice.id,
@@ -396,6 +420,18 @@ class TestNcControl(TransactionCase):
         self.assertEqual(self.order.order_line.qty_delivered, 2.0)
         self.assertEqual(self.order.invoice_status, "invoiced")
 
+    def test_anular_y_refacturar_respeta_el_codigo_13_si_el_usuario_lo_eligio(self):
+        wizard = self._asistente("13", sng_motivo_anulacion_id=self.motivo.id)
+
+        action = wizard.modify_moves()
+
+        credit_note = self.invoice.reversal_move_ids
+        self.assertEqual(credit_note.state, "posted")
+        self.assertEqual(credit_note.reference_code_id.code, "13")
+        self.assertEqual(credit_note.sng_estado_control, "sin_refactura")
+        nueva = self.env["account.move"].browse(action["res_id"])
+        self.assertEqual(credit_note.sng_factura_sustituta_id, nueva)
+
     def test_anular_y_refacturar_crea_la_sustituta_antes_de_confirmar_la_nc(self):
         # Confirmar la NC la envia a Hacienda: todo lo que puede fallar va antes.
         Move = type(self.env["account.move"])
@@ -442,6 +478,21 @@ class TestNcControl(TransactionCase):
         self.assertFalse(credit_note.sng_puede_crear_sustituta)
         with self.assertRaisesRegex(UserError, "ya tiene una factura sustituta"):
             credit_note.action_sng_crear_factura_sustituta()
+
+    def test_factura_sustituta_se_puede_crear_desde_una_nc_codigo_13(self):
+        credit_note = self._nota_de_credito(
+            "13",
+            sng_devuelve_mercaderia="no",
+            sng_motivo_anulacion_id=self.motivo.id,
+        )
+        credit_note.action_post()
+
+        self.assertEqual(credit_note.sng_estado_control, "sin_refactura")
+        self.assertTrue(credit_note.sng_puede_crear_sustituta)
+        action = credit_note.action_sng_crear_factura_sustituta()
+
+        nueva = self.env["account.move"].browse(action["res_id"])
+        self.assertEqual(nueva.sng_factura_anulada_id, self.invoice)
 
     # ------------------------------------------------------------------
     # B4: estado de control

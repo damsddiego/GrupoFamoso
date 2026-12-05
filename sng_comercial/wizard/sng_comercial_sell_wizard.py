@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from dateutil.relativedelta import relativedelta
@@ -49,6 +49,11 @@ class SngComercialSellWizard(models.TransientModel):
             mes += relativedelta(months=1)
         return meses
 
+    def _cortes(self):
+        """{mes: fecha}: el inventario inicial de un mes es el que había al
+        empezar su primer día dentro del periodo."""
+        return {mes: max(self.date_from, date(int(mes[:4]), int(mes[5:]), 1)) for mes in self._meses()}
+
     def _datos(self):
         """Dict que consume ``sell_in_out_xlsx.generar``. Sale de los mismos
         modelos que se ven en pantalla, así el Excel siempre cuadra con ellos."""
@@ -68,7 +73,8 @@ class SngComercialSellWizard(models.TransientModel):
                     'pilar': template.sng_pilar_id.name or '',
                     'volumen': template.sng_litros_unidad,
                     'stock': 0.0, 'transito': 0.0, 'bodega': 0.0,
-                    'in_mes': {}, 'out_mes': {},
+                    'ini_mes': {}, 'in_mes': {}, 'out_mes': {}, 'monto_mes': {},
+                    'clientes_mes': {}, 'clientes': 0,
                     'proveedores': set(),
                 }
             return filas[clave]
@@ -81,15 +87,31 @@ class SngComercialSellWizard(models.TransientModel):
         # active_test=False: un producto archivado con movimiento en el periodo también cuenta.
         Sell = self.env['sng.comercial.sell.report'].with_context(active_test=False)
         dominio = self._dominio_periodo()
-        for company, product, mes, qty_in, qty_out in Sell._read_group(
-                dominio, ['company_id', 'product_id', 'date:month'], ['qty_in:sum', 'qty_out:sum']):
+        for company, product, mes, qty_in, qty_out, monto, clientes in Sell._read_group(
+                dominio, ['company_id', 'product_id', 'date:month'],
+                ['qty_in:sum', 'qty_out:sum', 'monto_out:sum', 'cliente_id:count_distinct']):
             destino = fila(company, product)
             clave_mes = mes.strftime('%Y-%m')
             destino['in_mes'][clave_mes] = qty_in
             destino['out_mes'][clave_mes] = qty_out
+            destino['monto_mes'][clave_mes] = monto
+            destino['clientes_mes'][clave_mes] = clientes
+        for company, product, clientes in Sell._read_group(
+                dominio, ['company_id', 'product_id'], ['cliente_id:count_distinct']):
+            fila(company, product)['clientes'] = clientes
         for company, product, partner in Sell._read_group(
                 dominio + [('tipo', '=', 'sell_in')], ['company_id', 'product_id', 'partner_id']):
             fila(company, product)['proveedores'].add(partner.name or '')
+
+        # Inventario inicial de cada mes: stock propio antes de su sell in y sell out.
+        mes_del_corte = {fecha: mes for mes, fecha in self._cortes().items()}
+        Company = self.env['res.company']
+        Product = self.env['product.product'].with_context(active_test=False)
+        for (company_id, product_id, fecha), cantidad in Inventario._stock_a_fechas(
+                companias, list(mes_del_corte)).items():
+            if abs(cantidad) > 1e-6:
+                destino = fila(Company.browse(company_id), Product.browse(product_id))
+                destino['ini_mes'][mes_del_corte[fecha]] = cantidad
 
         ordenadas = sorted(filas.values(), key=lambda x: (x['compania'], x['pilar'], x['base'], x['descripcion']))
         for destino in ordenadas:
@@ -105,6 +127,28 @@ class SngComercialSellWizard(models.TransientModel):
             'corte': corte,
             'meses': self._meses(),
             'filas': ordenadas,
+            **self._clientes(Sell, dominio),
+        }
+
+    def _clientes(self, Sell, dominio):
+        """Clientes distintos por pilar y base, por mes y en todo el periodo.
+        Un cliente compra varios productos y en varios meses, así que no se
+        pueden sumar: cada nivel se cuenta aparte."""
+        cuenta = ['cliente_id:count_distinct']
+        grupos = {}
+
+        def grupo(pilar, base):
+            return grupos.setdefault((pilar.name or '', base.name or ''), {'meses': {}, 'total': 0})
+
+        for pilar, base, mes, clientes in Sell._read_group(dominio, ['pilar_id', 'base_id', 'date:month'], cuenta):
+            grupo(pilar, base)['meses'][mes.strftime('%Y-%m')] = clientes
+        for pilar, base, clientes in Sell._read_group(dominio, ['pilar_id', 'base_id'], cuenta):
+            grupo(pilar, base)['total'] = clientes
+        return {
+            'clientes_grupo': grupos,
+            'clientes_mes': {
+                mes.strftime('%Y-%m'): clientes for mes, clientes in Sell._read_group(dominio, ['date:month'], cuenta)},
+            'clientes_total': Sell._read_group(dominio, [], cuenta)[0][0],
         }
 
     def _excel(self):

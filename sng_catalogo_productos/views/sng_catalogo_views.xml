@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="sng_catalogo_view_form" model="ir.ui.view">
+        <field name="name">sng.catalogo.form</field>
+        <field name="model">sng.catalogo</field>
+        <field name="arch" type="xml">
+            <form string="Catálogo de productos">
+                <header>
+                    <button name="action_generar_pdf" type="object" string="Generar PDF ahora" class="btn-primary"
+                            groups="sales_team.group_sale_manager" invisible="not active or pdf_pendiente"/>
+                    <button name="action_abrir_en_linea" type="object" string="Abrir en línea"
+                            invisible="not active or not pdf_attachment_id"/>
+                    <button name="action_descargar_pdf" type="object" string="Descargar PDF"
+                            invisible="not pdf_attachment_id"/>
+                    <button name="action_regenerar_enlace" type="object" string="Regenerar enlace"
+                            groups="sales_team.group_sale_manager"
+                            confirm="El enlace actual dejará de funcionar para todas las personas que lo tengan. ¿Regenerarlo?"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_ver_productos" type="object" class="oe_stat_button" icon="fa-cubes">
+                            <field name="product_count" widget="statinfo" string="Productos"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archivado" bg_color="text-bg-danger" invisible="active"/>
+                    <field name="active" invisible="1"/>
+                    <field name="pdf_attachment_id" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="p. ej. Catálogo Motul 2027"/></h1>
+                    </div>
+                    <group>
+                        <group string="Contenido">
+                            <field name="company_id" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="agrupar_por" widget="radio" options="{'horizontal': true}"/>
+                            <field name="nivel_categoria" invisible="agrupar_por != 'categoria'"/>
+                            <field name="atributo_marca_id" options="{'no_create': True}"
+                                   required="agrupar_por == 'marca'"/>
+                            <field name="descripcion" placeholder="Texto corto para la portada"/>
+                            <field name="portada" widget="image" options="{'size': [180, 120]}"/>
+                        </group>
+                        <group string="Qué productos entran">
+                            <field name="categ_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="incluir_subcategorias" invisible="not categ_ids"/>
+                            <field name="marca_value_ids" widget="many2many_tags" options="{'no_create': True}"
+                                   invisible="not atributo_marca_id"/>
+                            <field name="tag_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="solo_con_foto"/>
+                            <field name="solo_con_existencia"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Enlace público">
+                            <field name="url_publica" widget="CopyClipboardChar" invisible="not url_publica"/>
+                            <div colspan="2" class="text-warning" invisible="url_publica">
+                                Falta la dirección pública de los catálogos: parámetro del sistema
+                                <code>sng_catalogo.base_url</code>.
+                            </div>
+                            <field name="fecha_vencimiento"/>
+                        </group>
+                        <group string="PDF">
+                            <field name="pdf_fecha"/>
+                            <field name="pdf_paginas" invisible="not pdf_attachment_id"/>
+                            <field name="pdf_mb" invisible="not pdf_attachment_id"/>
+                            <field name="pdf_pendiente" invisible="not pdf_pendiente"/>
+                            <field name="pdf_error" class="text-danger" invisible="not pdf_error"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="sng_catalogo_view_list" model="ir.ui.view">
+        <field name="name">sng.catalogo.list</field>
+        <field name="model">sng.catalogo</field>
+        <field name="arch" type="xml">
+            <list string="Catálogos de productos">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="agrupar_por"/>
+                <field name="pdf_fecha"/>
+                <field name="pdf_paginas" optional="show"/>
+                <field name="fecha_vencimiento" optional="show"/>
+                <field name="pdf_pendiente" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="sng_catalogo_view_search" model="ir.ui.view">
+        <field name="name">sng.catalogo.search</field>
+        <field name="model">sng.catalogo</field>
+        <field name="arch" type="xml">
+            <search string="Catálogos de productos">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <filter name="con_error" string="Con error" domain="[('pdf_error', '!=', False)]"/>
+                <separator/>
+                <filter name="archivados" string="Archivados" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="por_compania" string="Compañía" context="{'group_by': 'company_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="sng_catalogo_action" model="ir.actions.act_window">
+        <field name="name">Catálogos</field>
+        <field name="res_model">sng.catalogo</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Crea tu primer catálogo de productos</p>
+            <p>Elige la compañía y qué productos entran. El PDF se genera solo y se comparte con un enlace que se hojea como revista.</p>
+        </field>
+    </record>
+
+    <menuitem id="sng_catalogo_menu"
+              name="Catálogos"
+              parent="sale.product_menu_catalog"
+              action="sng_catalogo_action"
+              groups="sales_team.group_sale_salesman"
+              sequence="50"/>
+</odoo>

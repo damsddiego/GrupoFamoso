@@ -1,6 +1,8 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from ..models.reference_code import CODIGOS_ANULACION
+
 
 class AccountMoveReversal(models.TransientModel):
     _inherit = "account.move.reversal"
@@ -126,7 +128,7 @@ class AccountMoveReversal(models.TransientModel):
         }
 
     def _sng_anular_y_refacturar(self):
-        """Anula la factura con una NC código 01 y abre su factura sustituta.
+        """Anula la factura con una NC código 01 (o 13) y abre su factura sustituta.
 
         Cada documento sale de su proceso normal: la NC la crea el asistente
         estándar y se confirma con action_post (el botón estándar «Revertir y
@@ -140,7 +142,11 @@ class AccountMoveReversal(models.TransientModel):
             raise UserError(_("Anule y refacture una factura de cliente a la vez."))
         if not self.sng_motivo_anulacion_id:
             raise UserError(_("Indique el motivo de anulación."))
-        code = self.env["reference.code"].search([("code", "=", "01")], limit=1)
+        # Se respeta el 13 (anulación por error material) si el usuario lo
+        # eligió; con cualquier otro código la anulación sale con el 01.
+        code = self.reference_code_id
+        if code.code not in CODIGOS_ANULACION:
+            code = self.env["reference.code"].search([("code", "=", "01")], limit=1)
         if not code:
             raise UserError(_(
                 "No existe el código de referencia 01 (Anula documento de referencia)."

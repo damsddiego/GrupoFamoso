@@ -1,0 +1,5 @@
+page-flip (StPageFlip) 2.0.7, https://github.com/Nodlik/StPageFlip
+Copiado sin cambios de https://registry.npmjs.org/page-flip/-/page-flip-2.0.7.tgz (dist/js/page-flip.browser.js).
+sha1 del tarball: b6eaf9dac78fd1dceeb7cb4d0e2eeb203591ea1e (coincide con npm).
+Inyecta su hoja de estilos en un <style>; su hash está autorizado en la CSP de controllers/main.py.
+Si se actualiza la librería, hay que recalcular ese hash.

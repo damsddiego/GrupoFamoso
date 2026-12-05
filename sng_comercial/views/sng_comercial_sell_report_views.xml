@@ -35,12 +35,14 @@
                 <field name="tipo" widget="badge" decoration-info="tipo == 'sell_in'" decoration-success="tipo == 'sell_out'"/>
                 <field name="documento"/>
                 <field name="partner_id"/>
+                <field name="cliente_id" optional="hide"/>
                 <field name="product_id"/>
                 <field name="pilar_id"/>
                 <field name="base_id"/>
                 <field name="volumen_id"/>
                 <field name="cantidad" sum="Unidades"/>
                 <field name="litros" sum="Litros"/>
+                <field name="monto_out" sum="Monto vendido" optional="show"/>
                 <field name="categ_id" optional="hide"/>
                 <field name="company_id" groups="base.group_multi_company" optional="show"/>
             </list>
@@ -71,6 +73,7 @@
                     <filter name="group_product" string="Producto" context="{'group_by': 'product_id'}"/>
                     <filter name="group_categ" string="Categoría" context="{'group_by': 'categ_id'}"/>
                     <filter name="group_partner" string="Proveedor / Cliente" context="{'group_by': 'partner_id'}"/>
+                    <filter name="group_cliente" string="Cliente" context="{'group_by': 'cliente_id'}"/>
                     <filter name="group_date" string="Mes" context="{'group_by': 'date:month'}"/>
                     <filter name="group_company" string="Compañía" context="{'group_by': 'company_id'}"
                             groups="base.group_multi_company"/>

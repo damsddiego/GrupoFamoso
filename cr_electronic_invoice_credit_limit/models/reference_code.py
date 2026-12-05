@@ -1,7 +1,10 @@
 from odoo import api, fields, models
 
+# Anulan el documento de referencia. El 13 (por error material, vigente desde
+# el 01/11/2026) lleva el efecto contable al período de la factura anulada.
+CODIGOS_ANULACION = ("01", "13")
 # Códigos que nunca mueven inventario: corrigen monto o son financieros.
-CODIGOS_SIN_DEVOLUCION = ("02", "09", "10", "12")
+CODIGOS_SIN_DEVOLUCION = ("02", "09", "10", "12", "14")
 # Devolución de mercancía: la nota de crédito solo nace de Devoluciones.
 CODIGOS_CON_DEVOLUCION = ("06",)
 

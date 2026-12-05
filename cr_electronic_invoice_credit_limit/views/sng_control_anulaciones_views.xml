@@ -90,8 +90,8 @@
                 <filter name="recepcion_pendiente" string="Recepción pendiente"
                         domain="[('sng_estado_control', '=', 'recepcion_pendiente')]"/>
                 <separator/>
-                <filter name="anulaciones" string="Anulaciones (código 01)"
-                        domain="[('reference_code_id.code', '=', '01')]"/>
+                <filter name="anulaciones" string="Anulaciones (códigos 01 y 13)"
+                        domain="[('reference_code_id.code', 'in', ('01', '13'))]"/>
                 <filter name="de_devoluciones" string="De Devoluciones"
                         domain="[('sng_return_id', '!=', False)]"/>
                 <separator/>

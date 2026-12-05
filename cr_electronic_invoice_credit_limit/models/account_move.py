@@ -2,6 +2,8 @@ from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_compare
 
+from .reference_code import CODIGOS_ANULACION
+
 # Datos del comprobante electrónico que una factura sustituta no hereda.
 CAMPOS_FE_SIN_HEREDAR = (
     "number_electronic",
@@ -189,12 +191,12 @@ class AccountMove(models.Model):
         return super().write(vals)
 
     def _sng_es_anulacion_total(self):
-        """NC de cliente código 01 por el monto completo de su factura."""
+        """NC de cliente código 01 o 13 por el monto completo de su factura."""
         self.ensure_one()
         original = self.reversed_entry_id
         return (
             self.move_type == 'out_refund'
-            and self.reference_code_id.code == '01'
+            and self.reference_code_id.code in CODIGOS_ANULACION
             and original.move_type == 'out_invoice'
             and not self.sng_return_id
             and float_compare(
@@ -265,7 +267,10 @@ class AccountMove(models.Model):
                     "bodega recibe la mercadería. Si la mercadería no regresa, use otro "
                     "código de referencia."
                 ) % {'code': move.reference_code_id.display_name})
-            if move.reference_code_id.code == '01' and not move.sng_motivo_anulacion_id:
+            if (
+                move.reference_code_id.code in CODIGOS_ANULACION
+                and not move.sng_motivo_anulacion_id
+            ):
                 raise UserError(_(
                     "Indique el motivo de anulación antes de confirmar la nota de crédito."
                 ))
@@ -391,7 +396,7 @@ class AccountMove(models.Model):
         if not self.sng_puede_crear_sustituta:
             raise UserError(_(
                 "Solo se crea una factura sustituta desde una nota de crédito "
-                "confirmada que anula su factura por el monto completo (código 01)."
+                "confirmada que anula su factura por el monto completo (código 01 o 13)."
             ))
         sustituta = self._sng_crear_factura_sustituta()
         return self._sng_action_ver_factura(sustituta, _('Factura sustituta'))

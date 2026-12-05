@@ -127,9 +127,11 @@ class ComercialCommon(AccountTestInvoicingCommon):
         return move
 
     @classmethod
-    def _facturar(cls, product, qty, fecha, company=None, refund=False, con_ov=True, uom=None, publicar=True):
+    def _facturar(cls, product, qty, fecha, company=None, refund=False, con_ov=True, uom=None, publicar=True,
+                  cliente=None):
         """Factura (o nota de crédito) de cliente, ligada a una línea de OV."""
         company = company or cls.company
+        cliente = cliente or cls.cliente
         Move = cls.env['account.move'].with_company(company)
         linea = {
             'product_id': product.id,
@@ -141,14 +143,14 @@ class ComercialCommon(AccountTestInvoicingCommon):
             linea['product_uom_id'] = uom.id
         if con_ov:
             orden = cls.env['sale.order'].with_company(company).create({
-                'partner_id': cls.cliente.id,
+                'partner_id': cliente.id,
                 'company_id': company.id,
                 'order_line': [Command.create({'product_id': product.id, 'product_uom_qty': qty})],
             })
             linea['sale_line_ids'] = [Command.set(orden.order_line.ids)]
         vals = {
             'move_type': 'out_refund' if refund else 'out_invoice',
-            'partner_id': cls.cliente.id,
+            'partner_id': cliente.id,
             'company_id': company.id,
             'invoice_date': fecha,
             'date': fecha,
