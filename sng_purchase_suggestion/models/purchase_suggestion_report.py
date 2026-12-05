@@ -109,6 +109,14 @@ class PurchaseSuggestionReport(models.Model):
         store=True,
         digits="Product Unit of Measure",
     )
+    total_lost_qty = fields.Float(
+        string="Total Demanda Perdida",
+        compute="_compute_totals",
+        store=True,
+        digits="Product Unit of Measure",
+        help="Unidades que no se pudieron vender por falta de stock. Informativo: "
+        "no entra en la demanda ni en el sugerido.",
+    )
     excel_file = fields.Binary(string="Archivo Excel", readonly=True)
     excel_filename = fields.Char(string="Nombre Excel", readonly=True)
 
@@ -140,6 +148,7 @@ class PurchaseSuggestionReport(models.Model):
         "line_ids.total_sale_qty",
         "line_ids.demand_qty",
         "line_ids.suggested_purchase_qty",
+        "line_ids.lost_qty",
     )
     def _compute_totals(self):
         for report in self:
@@ -149,6 +158,7 @@ class PurchaseSuggestionReport(models.Model):
             report.total_suggested_purchase_qty = sum(
                 report.line_ids.mapped("suggested_purchase_qty")
             )
+            report.total_lost_qty = sum(report.line_ids.mapped("lost_qty"))
 
     @api.constrains("sales_history_months", "coverage_months")
     def _check_months(self):
@@ -230,6 +240,7 @@ class PurchaseSuggestionReport(models.Model):
 
         available_qty_map = self._get_available_qty_map(products)
         sale_qty_map = self._get_sale_qty_map(products)
+        lost_qty_map = self._get_lost_qty_map(products)
         lines = []
 
         for product in products:
@@ -243,12 +254,15 @@ class PurchaseSuggestionReport(models.Model):
             )
             demand_qty = average_monthly_qty * self.coverage_months
             suggested_purchase_qty = demand_qty - available_qty
+            # Informativa: no entra en demanda ni sugerido
+            lost_qty = lost_qty_map.get(product.id, 0.0)
 
             if (
                 not available_qty
                 and not total_sale_qty
                 and not demand_qty
                 and not suggested_purchase_qty
+                and not lost_qty
             ):
                 continue
 
@@ -267,6 +281,7 @@ class PurchaseSuggestionReport(models.Model):
                     "supply_months": supply_months,
                     "demand_qty": demand_qty,
                     "suggested_purchase_qty": suggested_purchase_qty,
+                    "lost_qty": lost_qty,
                 }
             )
 
@@ -353,6 +368,12 @@ class PurchaseSuggestionReport(models.Model):
                 qty_map[product_id] = group.get("quantity_product_uom", 0.0)
         return qty_map
 
+    def _get_lost_qty_map(self, products):
+        """Demanda perdida por producto en el periodo del reporte
+        ({product_id: cantidad}). La base no conoce faltantes; la extiende
+        sng_ruteros_faltantes."""
+        return {}
+
     def _build_excel(self):
         self.ensure_one()
         output = io.BytesIO()
@@ -360,7 +381,7 @@ class PurchaseSuggestionReport(models.Model):
         worksheet = workbook.add_worksheet(_("Sugerido Compras"))
 
         formats = self._get_excel_formats(workbook)
-        worksheet.merge_range(0, 0, 0, 8, self.name, formats["title"])
+        worksheet.merge_range(0, 0, 0, 9, self.name, formats["title"])
         worksheet.write(1, 0, _("Compania"), formats["label"])
         worksheet.write(1, 1, self.company_id.name, formats["text"])
         worksheet.write(2, 0, _("Periodo ventas"), formats["label"])
@@ -385,6 +406,7 @@ class PurchaseSuggestionReport(models.Model):
             _("Meses Abastecimiento"),
             _("Demanda"),
             _("Sugerido de Compras"),
+            _("Demanda Perdida"),
         ]
         header_row = 6
         for col, header in enumerate(headers):
@@ -403,11 +425,12 @@ class PurchaseSuggestionReport(models.Model):
             worksheet.write(row, 6, line.supply_months, formats["number"])
             worksheet.write(row, 7, line.demand_qty, formats["number"])
             worksheet.write(row, 8, line.suggested_purchase_qty, formats["number"])
+            worksheet.write(row, 9, line.lost_qty, formats["number"])
             row += 1
 
         if row > header_row + 1:
             worksheet.write(row, 2, _("Totales"), formats["total_label"])
-            for col in (3, 4, 7, 8):
+            for col in (3, 4, 7, 8, 9):
                 col_letter = xl_col_to_name(col)
                 worksheet.write_formula(
                     row,
@@ -418,11 +441,11 @@ class PurchaseSuggestionReport(models.Model):
                 )
 
         worksheet.freeze_panes(header_row + 1, 0)
-        worksheet.autofilter(header_row, 0, max(row, header_row + 1), 8)
+        worksheet.autofilter(header_row, 0, max(row, header_row + 1), 9)
         worksheet.set_column(0, 0, 16)
         worksheet.set_column(1, 1, 42)
         worksheet.set_column(2, 2, 12)
-        worksheet.set_column(3, 8, 18)
+        worksheet.set_column(3, 9, 18)
 
         workbook.close()
         output.seek(0)
@@ -509,4 +532,11 @@ class PurchaseSuggestionReportLine(models.Model):
         string="Sugerido de Compras",
         digits="Product Unit of Measure",
         readonly=True,
+    )
+    lost_qty = fields.Float(
+        string="Demanda Perdida",
+        digits="Product Unit of Measure",
+        readonly=True,
+        help="Unidades que los vendedores no pudieron vender por falta de stock "
+        "en el periodo. Informativo: no entra en la demanda ni en el sugerido.",
     )

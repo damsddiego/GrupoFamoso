@@ -55,6 +55,7 @@
                             <field name="total_sale_qty" readonly="1"/>
                             <field name="total_demand_qty" readonly="1"/>
                             <field name="total_suggested_purchase_qty" readonly="1"/>
+                            <field name="total_lost_qty" readonly="1"/>
                         </group>
                     </group>
                     <notebook invisible="state != 'generated'">
@@ -70,6 +71,7 @@
                                     <field name="supply_months" string="Meses Abastecimiento"/>
                                     <field name="demand_qty" string="Demanda" sum="Total"/>
                                     <field name="suggested_purchase_qty" string="Sugerido de Compras" sum="Total"/>
+                                    <field name="lost_qty" string="Demanda Perdida" sum="Total" optional="show"/>
                                 </list>
                             </field>
                         </page>
@@ -95,6 +97,7 @@
                 <field name="total_sale_qty"/>
                 <field name="total_demand_qty"/>
                 <field name="total_suggested_purchase_qty"/>
+                <field name="total_lost_qty" optional="show"/>
                 <field name="state" widget="badge"
                        decoration-success="state == 'generated'"
                        decoration-muted="state == 'draft'"/>
