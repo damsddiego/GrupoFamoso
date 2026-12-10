@@ -113,28 +113,31 @@ class AccountJournal(models.Model):
         self._sng_validar_suspense()
 
         Linea = self.env['account.bank.statement.line']
-        uids = ['%s-%s-%s-%d' % (
+        # No llamar `uid` a esta variable: sin idioma en el contexto, `_()`
+        # busca el usuario en una variable local con ese nombre y revienta.
+        huellas = ['%s-%s-%s-%d' % (
             banco, m['ref'] or 'SINREF', m['fecha'].strftime('%Y%m%d'),
             round((m['credito'] - m['debito']) * 100)) for m in movimientos]
         # Líneas del asistente anterior: su unique_import_id no lleva el
         # prefijo del diario que agrega el importador nativo.
         vistos = set(Linea.sudo().search(
-            [('unique_import_id', 'in', uids)]).mapped('unique_import_id'))
+            [('unique_import_id', 'in', huellas)]).mapped('unique_import_id'))
         transacciones = []
-        for idx, (m, uid) in enumerate(zip(movimientos, uids), start=1):
+        for idx, (m, huella) in enumerate(
+                zip(movimientos, huellas), start=1):
             monto = m['credito'] - m['debito']
-            if uid in vistos or not monto:
+            if huella in vistos or not monto:
                 if saldo_inicial is not None:
                     saldo_inicial += monto
                 continue
-            vistos.add(uid)
+            vistos.add(huella)
             transacciones.append({
                 'date': m['fecha'],
                 'payment_ref': ('%s %s' % (m['codigo'],
                                            m['descripcion'])).strip(),
                 'ref': m['ref'],
                 'amount': monto,
-                'unique_import_id': uid,
+                'unique_import_id': huella,
                 'sequence': idx,
             })
         if not transacciones:
