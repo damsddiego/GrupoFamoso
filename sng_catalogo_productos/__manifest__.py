@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'SNG - Catálogo de productos (flipbook + PDF)',
-    'version': '18.0.1.0.0',
+    'version': '18.0.1.1.0',
     'category': 'Sales',
     'summary': 'Catálogo de productos con fotos que se comparte por enlace como revista y se descarga en PDF',
     'description': """

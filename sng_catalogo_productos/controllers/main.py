@@ -15,6 +15,7 @@ from werkzeug.exceptions import NotFound
 
 from odoo import http
 from odoo.http import request
+from odoo.modules.module import get_manifest
 from odoo.tools.image import image_data_uri
 
 # El hash autoriza el <style> que inyecta page-flip 2.0.7 (static/lib/page-flip/VERSION.txt)
@@ -66,6 +67,7 @@ class CatalogoPublico(http.Controller):
             'indice': catalogo.pdf_indice or '[]',
             'banda': catalogo._color_banda(),
             'acento': catalogo._color_acento(),
+            'version': get_manifest('sng_catalogo_productos')['version'],
         }
         html = request.env['ir.qweb']._render('sng_catalogo_productos.catalogo_flipbook', valores)
         cabeceras = {

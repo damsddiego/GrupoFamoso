@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Comercial',
-    'version': '18.0.1.2.0',
+    'version': '18.0.1.3.0',
     'category': 'Sales',
-    'summary': 'App de reportes comerciales: Sell in / Sell out por pilar, base y volumen',
+    'summary': 'App de reportes comerciales: Sell in / Sell out y ventas por marca',
     'description': """
 Comercial
 =========
@@ -19,6 +19,12 @@ Primer reporte: Sell in / Sell out
 * Excel con marca desde un asistente.
 
 Entran los productos que tienen el atributo marcado como PILAR.
+
+Ventas por marca
+----------------
+* Excel por compañía, periodo y marcas: resumen por marca, producto, cliente,
+  vendedor y detalle de facturas y notas de crédito (sin IVA).
+* La marca sale del atributo marcado como MARCA.
     """,
     'license': 'LGPL-3',
     'author': 'SNG',
@@ -34,6 +40,7 @@ Entran los productos que tienen el atributo marcado como PILAR.
         'views/sng_comercial_sell_report_views.xml',
         'views/sng_comercial_inventario_report_views.xml',
         'wizard/sng_comercial_sell_wizard_views.xml',
+        'wizard/sng_comercial_ventas_marca_wizard_views.xml',
         'views/configuracion_views.xml',
         'views/menus.xml',
     ],

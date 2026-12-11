@@ -40,7 +40,7 @@ class ComercialCommon(AccountTestInvoicingCommon):
 
         Attribute = cls.env['product.attribute']
         cls.attr = {}
-        for rol in ('pilar', 'base', 'volumen'):
+        for rol in ('pilar', 'base', 'volumen', 'marca'):
             cls.attr[rol] = Attribute.search([('sng_comercial_rol', '=', rol)], limit=1) or Attribute.create({
                 'name': 'Comercial test %s' % rol,
                 'create_variant': 'no_variant',
@@ -51,6 +51,8 @@ class ComercialCommon(AccountTestInvoicingCommon):
         cls.base = cls._valor('base', 'BASE TEST')
         cls.vol_5 = cls._valor('volumen', 'Garrafa test 5L')
         cls.vol_400 = cls._valor('volumen', 'Spray test 400ml')
+        cls.marca_a = cls._valor('marca', 'MARCA TEST A')
+        cls.marca_b = cls._valor('marca', 'MARCA TEST B')
 
         cls.proveedor = cls.env['res.partner'].create({'name': 'Proveedor comercial test'})
         cls.cliente = cls.env['res.partner'].create({'name': 'Cliente comercial test'})
@@ -63,11 +65,11 @@ class ComercialCommon(AccountTestInvoicingCommon):
             'name': nombre, 'attribute_id': cls.attr[rol].id})
 
     @classmethod
-    def _producto(cls, nombre, codigo, pilar=None, base=None, volumen=None, company=None, **extra):
+    def _producto(cls, nombre, codigo, pilar=None, base=None, volumen=None, company=None, marca=None, **extra):
         company = company or cls.company
         lineas = [
             Command.create({'attribute_id': valor.attribute_id.id, 'value_ids': [Command.set(valor.ids)]})
-            for valor in (pilar, base, volumen) if valor
+            for valor in (pilar, base, volumen, marca) if valor
         ]
         template = cls.env['product.template'].with_company(company).create({
             'name': nombre,
@@ -128,7 +130,7 @@ class ComercialCommon(AccountTestInvoicingCommon):
 
     @classmethod
     def _facturar(cls, product, qty, fecha, company=None, refund=False, con_ov=True, uom=None, publicar=True,
-                  cliente=None):
+                  cliente=None, currency=None):
         """Factura (o nota de crédito) de cliente, ligada a una línea de OV."""
         company = company or cls.company
         cliente = cliente or cls.cliente
@@ -156,6 +158,8 @@ class ComercialCommon(AccountTestInvoicingCommon):
             'date': fecha,
             'invoice_line_ids': [Command.create(linea)],
         }
+        if currency:
+            vals['currency_id'] = currency.id
         # Facturación electrónica de Costa Rica, si está instalada: sin envío a Hacienda.
         if 'tipo_documento' in Move._fields:
             vals['tipo_documento'] = 'disabled'

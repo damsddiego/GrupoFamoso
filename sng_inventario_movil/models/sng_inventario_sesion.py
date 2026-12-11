@@ -19,11 +19,26 @@ from markupsafe import Markup, escape
 
 from odoo.tools import float_is_zero, plaintext2html
 
+from odoo.addons.stock_adjustment_approval.models.stock_quant import (
+    CLAVE_SOLICITUD_APROBADA, SOLICITUD_APROBADA)
+
 _logger = logging.getLogger(__name__)
 
 GRUPO_CONTADOR = "sng_inventario_movil.group_contador"
 GRUPO_RESPONSABLE = "sng_inventario_movil.group_responsable"
-GRUPO_APROBADOR = "sng_inventory_adjustment_history.group_inventory_adjustment_approver"
+GRUPO_APROBADOR = "stock_adjustment_approval.group_stock_adjustment_approver"
+
+# Marca de las escrituras que hace el propio módulo. Un objeto de Python no
+# viaja por RPC, así que nadie la falsifica desde la API (misma idea que la
+# solicitud aprobada de stock_adjustment_approval).
+INTERNO = object()
+# Los lleva el flujo de la sesión; nadie los escribe a mano.
+CAMPOS_INTERNOS = frozenset({
+    "state", "name", "company_id", "fecha_inicio", "fecha_cierre_conteo",
+    "fecha_cierre_reconteo", "fecha_aplicado", "aplicado_por_id",
+    "participante_ids", "lectura_ids", "move_ids",
+})
+CAMPOS_BORRADOR = frozenset({"warehouse_id", "location_id", "tipo"})
 
 ESTADOS_CONTEO = ("conteo", "reconteo")
 ESTADOS_ABIERTOS = ("conteo", "reconteo", "revision")
@@ -41,6 +56,8 @@ class SngInventarioSesion(models.Model):
     _inherit = ["mail.thread", "mail.activity.mixin"]
     _order = "id desc"
     _check_company_auto = True
+    # El aprobador solo lee la sesión, pero puede dejar notas en el historial.
+    _mail_post_access = "read"
 
     def _default_warehouse(self):
         return self.env["stock.warehouse"].search(
@@ -113,6 +130,10 @@ class SngInventarioSesion(models.Model):
     fecha_cierre_reconteo = fields.Datetime("Cierre del reconteo", readonly=True, copy=False)
     fecha_aplicado = fields.Datetime("Fecha del ajuste", readonly=True, copy=False)
     aplicado_por_id = fields.Many2one("res.users", "Aplicado por", readonly=True, copy=False)
+    participante_ids = fields.Many2many(
+        "res.users", "sng_inv_sesion_participante_rel", "sesion_id", "user_id",
+        string="Dirigieron la sesión", readonly=True, copy=False,
+        help="Quienes iniciaron o cerraron el conteo. Ninguno de ellos puede aplicar el ajuste.")
     nota = fields.Text("Observaciones")
 
     linea_ids = fields.One2many("sng.inventario.linea", "sesion_id", string="Líneas")
@@ -311,6 +332,36 @@ class SngInventarioSesion(models.Model):
     # ------------------------------------------------------------------
     # Utilidades
     # ------------------------------------------------------------------
+    def _interno(self):
+        """El mismo recordset para las escrituras del flujo (ver INTERNO)."""
+        return self.sudo().with_context(sng_inventario_sistema=INTERNO)
+
+    def _es_interno(self):
+        return self.env.context.get("sng_inventario_sistema") is INTERNO
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self._es_interno():
+            vals_list = [{k: v for k, v in vals.items() if k not in CAMPOS_INTERNOS - {"company_id"}}
+                         for vals in vals_list]
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self._es_interno():
+            campos = set(vals)
+            if campos & CAMPOS_INTERNOS:
+                raise AccessError(_(
+                    "El estado y los datos de control de la sesión los lleva el sistema; "
+                    "use los botones de la sesión."))
+            if campos & CAMPOS_BORRADOR and any(s.state != "borrador" for s in self):
+                raise UserError(_("El almacén, la ubicación y el tipo solo se cambian en borrador."))
+            if "responsable_id" in campos and any(s.state not in ("borrador", "conteo") for s in self):
+                raise UserError(_("El responsable solo se cambia antes de cerrar el conteo."))
+        return super().write(vals)
+
+    def _registrar_participante(self):
+        self._interno().write({"participante_ids": [fields.Command.link(self.env.uid)]})
+
     def _ubicaciones(self):
         self.ensure_one()
         return self.env["stock.location"].sudo().search([
@@ -353,9 +404,11 @@ class SngInventarioSesion(models.Model):
             raise AccessError(_("Solo el responsable de inventario móvil puede hacer esta operación."))
 
     def _cantidades_sistema(self, product_ids=None, location_ids=None):
-        """Existencia actual por (producto, ubicación) dentro del alcance."""
+        """Existencia actual por (producto, ubicación) dentro del alcance.
+        Lo que lleva lote no entra en el inventario móvil."""
         self.ensure_one()
-        dominio = [("location_id", "in", location_ids or self._ubicaciones().ids)]
+        dominio = [("location_id", "in", location_ids or self._ubicaciones().ids),
+                   ("product_id.tracking", "=", "none")]
         if product_ids is not None:
             dominio.append(("product_id", "in", list(product_ids)))
         grupos = self.env["stock.quant"].sudo()._read_group(
@@ -423,7 +476,8 @@ class SngInventarioSesion(models.Model):
             vals = {"state": "conteo", "fecha_inicio": fields.Datetime.now()}
             if sesion.name == _("Nuevo") or not sesion.name:
                 vals["name"] = self.env["ir.sequence"].next_by_code("sng.inventario.sesion") or _("Nuevo")
-            sesion.write(vals)
+            sesion._interno().write(vals)
+            sesion._registrar_participante()
             sesion._notificar(sesion.responsable_id, _(
                 "Conteo iniciado en %s. Ya pueden contar desde la app.",
                 sesion.location_id.complete_name))
@@ -431,7 +485,7 @@ class SngInventarioSesion(models.Model):
 
     def action_cerrar_conteo(self):
         self._check_responsable()
-        Linea = self.env["sng.inventario.linea"].sudo().with_context(sng_inventario_sistema=True)
+        Linea = self.env["sng.inventario.linea"]._interno()
         for sesion in self:
             if sesion.state != "conteo":
                 raise UserError(_("La sesión no está en conteo."))
@@ -467,9 +521,10 @@ class SngInventarioSesion(models.Model):
                     "requiere_reconteo": sesion._requiere_reconteo(
                         linea.conteo1 - linea.teorica1, costo, linea.product_uom_id.rounding),
                 })
-            sesion.fecha_cierre_conteo = fields.Datetime.now()
+            sesion._interno().fecha_cierre_conteo = fields.Datetime.now()
+            sesion._registrar_participante()
             if any(lineas.mapped("requiere_reconteo")):
-                sesion.state = "reconteo"
+                sesion._interno().state = "reconteo"
                 sesion._actualizar_provisional()
                 sesion._notificar(sesion.responsable_id, _(
                     "Hay %s productos para recontar. Ábranlos en la app (ronda 2).",
@@ -503,8 +558,9 @@ class SngInventarioSesion(models.Model):
                 if distintos:
                     vals["nota"] = _("Reconteos distintos: %s. Se tomó el último.", ", ".join(
                         "%s=%s" % (d.name or "?", q) for d, q in totales.items()))
-                linea.sudo().with_context(sng_inventario_sistema=True).write(vals)
-            sesion.fecha_cierre_reconteo = fields.Datetime.now()
+                linea._interno().write(vals)
+            sesion._interno().fecha_cierre_reconteo = fields.Datetime.now()
+            sesion._registrar_participante()
             sesion._pasar_a_revision()
         return True
 
@@ -531,7 +587,7 @@ class SngInventarioSesion(models.Model):
                 else:
                     final, referencia = 0.0, linea.teorica1
                 if linea.qty_final != final or linea.teorica_ref != referencia:
-                    linea.sudo().with_context(sng_inventario_sistema=True).write({
+                    linea._interno().write({
                         "qty_final": final, "teorica_ref": referencia,
                     })
 
@@ -544,10 +600,10 @@ class SngInventarioSesion(models.Model):
                     final, referencia = linea.conteo1, linea.teorica1
                 else:
                     final, referencia = 0.0, linea.teorica1
-                linea.sudo().with_context(sng_inventario_sistema=True).write({
+                linea._interno().write({
                     "qty_final": final, "teorica_ref": referencia,
                 })
-            sesion.state = "revision"
+            sesion._interno().state = "revision"
             sesion._notificar(sesion.responsable_id, _(
                 "Conteo terminado: %s productos con diferencia. Revise y pida a "
                 "Gerencia que aplique el ajuste.", sesion.diferencia_count))
@@ -562,16 +618,21 @@ class SngInventarioSesion(models.Model):
             raise AccessError(_(
                 "Usted participó en el conteo de esta sesión. Otra persona de "
                 "Gerencia debe aplicar el ajuste."))
+        # Quien dirige la sesión puede corregir la cantidad final a mano: si
+        # además aplicara, el ajuste lo haría una sola persona.
+        if self.env.user in (self.responsable_id | self.create_uid | self.participante_ids
+                             | self.linea_ids.corregido_por_id):
+            raise AccessError(_(
+                "Usted dirigió esta sesión o corrigió cantidades a mano. Otra persona "
+                "de Gerencia debe aplicar el ajuste."))
         lineas = self.linea_ids.filtered(lambda l: not l._diferencia_es_cero())
+        # El conteo no trae lote: si el producto pasó a llevarlo después de
+        # contado, su diferencia no se puede aplicar desde aquí.
+        con_lote = lineas.filtered(lambda l: l.product_id.tracking != "none")
+        lineas -= con_lote
         Quant = self.env["stock.quant"]
-        existentes = Quant.sudo().search([
-            ("product_id", "in", lineas.product_id.ids),
-            ("location_id", "in", lineas.location_id.ids),
-        ]).filtered(lambda q: (q.product_id, q.location_id) in {
-            (l.product_id, l.location_id) for l in lineas})
-        self._check_conflictos(existentes)
+        self._check_conflictos(lineas)
 
-        contadores_sesion = self._todos_los_contadores()
         nuevas = {}
         for linea in lineas:
             actuales = Quant.sudo()._gather(linea.product_id, linea.location_id, strict=True)
@@ -593,25 +654,23 @@ class SngInventarioSesion(models.Model):
                 "location_id": linea.location_id.id,
                 "inventory_quantity": nueva,
             })
-            contadores = linea.contador_ids or contadores_sesion
-            quant.sudo().write({
-                "sng_counted_by_ids": [fields.Command.set(contadores.ids)],
-                "sng_last_counted_by_id": contadores[:1].id,
-                "sng_adjustment_reason": _("Inventario móvil %s", self.name),
-            })
-            linea.sudo().with_context(sng_inventario_sistema=True).write({
+            linea._interno().write({
                 "qty_sistema_aplicacion": actual,
             })
             quants |= quant
         if quants:
-            quants.with_env(self.env).with_context(
-                inventory_name=_("Inventario %s", self.name),
-                sng_inventario_sesion_id=self.id,
-            )._apply_inventory()
+            # La sesión ya pasó por conteo, revisión y un aprobador que no contó:
+            # vale como una solicitud aprobada para el bloqueo de ajuste directo.
+            quants.with_env(self.env).with_context(**{
+                "inventory_name": _("Inventario %s", self.name),
+                "sng_inventario_sesion_id": self.id,
+                "sng_inventario_sistema": INTERNO,
+                CLAVE_SOLICITUD_APROBADA: SOLICITUD_APROBADA,
+            })._apply_inventory()
         if liberadas:
             # Se vuelve a reservar con la existencia que quedó.
             liberadas.sudo()._action_assign()
-        self.write({
+        self._interno().write({
             "state": "aplicado", "fecha_aplicado": fields.Datetime.now(),
             "aplicado_por_id": self.env.uid,
         })
@@ -622,6 +681,10 @@ class SngInventarioSesion(models.Model):
                 "El conteo quedó por debajo de lo reservado; se liberaron y volvieron a "
                 "reservar estas operaciones: %s",
                 ", ".join(sorted(set(liberadas.mapped(lambda m: m.picking_id.name or m.reference or "")))))
+        if con_lote:
+            cuerpo += "\n" + _(
+                "No se ajustaron por llevar lote (hágalo con una solicitud de ajuste): %s",
+                ", ".join(con_lote.product_id.mapped("display_name")))
         self.message_post(body=plaintext2html(cuerpo))
         return True
 
@@ -655,27 +718,29 @@ class SngInventarioSesion(models.Model):
             movimientos.sudo()._do_unreserve()
         return movimientos
 
-    def _check_conflictos(self, quants):
-        """Las solicitudes de ajuste pendientes y los conteos cíclicos abiertos
-        bloquean el ajuste nativo; se avisan todos juntos y con nombre."""
-        pendientes = self.env["sng.inventory.adjustment.request"].sudo().search([
-            ("quant_id", "in", quants.ids), ("state", "=", "pending"),
-        ])
-        problemas = [_("%s: solicitud de ajuste pendiente de aprobación", p.product_id.display_name)
+    def _check_conflictos(self, lineas):
+        """Una solicitud de ajuste enviada sobre el mismo producto y ubicación
+        se aplicaría además del conteo; se avisan todas juntas y con nombre."""
+        claves = {(l.product_id, l.location_id) for l in lineas}
+        pendientes = self.env["stock.adjustment.request.line"].sudo().search([
+            ("product_id", "in", lineas.product_id.ids),
+            ("location_id", "in", lineas.location_id.ids),
+            ("state", "=", "submitted"),
+        ]).filtered(lambda p: (p.product_id, p.location_id) in claves)
+        problemas = [_("%(p)s: solicitud de ajuste %(s)s pendiente de aprobación",
+                       p=p.product_id.display_name, s=p.request_id.name)
                      for p in pendientes]
-        if "sng_cycle_line_id" in quants._fields:
-            problemas += [_("%s: está en un conteo cíclico abierto", q.product_id.display_name)
-                          for q in quants.sudo().filtered("sng_cycle_line_id")]
         if problemas:
             raise UserError(_(
-                "No se puede aplicar el ajuste mientras estos productos tengan "
-                "otro proceso abierto:\n%s", "\n".join(problemas)))
+                "No se puede aplicar el ajuste mientras estos productos tengan una "
+                "solicitud de ajuste enviada. Rechácelas o cancélelas (el conteo ya "
+                "incluye esa diferencia) y vuelva a aplicar:\n%s", "\n".join(problemas)))
 
     def action_cancelar(self):
         self._check_responsable()
         if any(s.state == "aplicado" for s in self):
             raise UserError(_("Una sesión aplicada no se puede cancelar."))
-        self.write({"state": "cancelado"})
+        self._interno().write({"state": "cancelado"})
         return True
 
     def action_volver_borrador(self):
@@ -685,20 +750,24 @@ class SngInventarioSesion(models.Model):
                 raise UserError(_("Solo una sesión cancelada vuelve a borrador."))
             if sesion.lectura_ids:
                 raise UserError(_("La sesión ya tiene lecturas; cree una sesión nueva."))
-        self.write({"state": "borrador"})
+        self._interno().write({"state": "borrador"})
         return True
 
     def action_guardar_codigos(self):
         """Guarda como código de barras del producto lo que el lector leyó,
         cuando el producto no tiene uno y el código no lo usa otro producto.
-        Así la próxima lectura coincide exacto (sirve también a la app nativa)."""
+        Así la próxima lectura coincide exacto (sirve también a la app nativa).
+
+        Lo identificado por la referencia interna no se guarda: donde no hay
+        etiquetas se cuenta escribiendo la referencia, y eso no es un código
+        de barras."""
         self._check_responsable()
         Product = self.env["product.product"].sudo().with_context(active_test=False)
         guardados, omitidos = [], []
         for sesion in self:
             codigos = {}
             for lectura in sesion.lectura_ids.filtered(
-                    lambda l: l.codigo_leido and l.coincidencia != "barcode"):
+                    lambda l: l.codigo_leido and l.coincidencia in ("aproximada", "manual")):
                 codigos.setdefault(lectura.product_id.sudo(), set()).add(lectura.codigo_leido.strip())
             for producto, leidos in codigos.items():
                 if producto.barcode:
@@ -810,9 +879,14 @@ class SngInventarioSesion(models.Model):
         ubicaciones = [{
             "id": u.id, "nombre": u.complete_name, "barcode": u.barcode or "",
         } for u in sesion._ubicaciones()]
-        productos = self.env["product.product"].sudo().search_read(
-            [("is_storable", "=", True),
-             ("company_id", "in", [False, sesion.company_id.id])],
+        # Los archivados con existencia también: en un inventario total quedarían
+        # en cero sin que nadie pudiera contarlos.
+        con_existencia = {product_id for (product_id, _u), cantidad
+                          in sesion._cantidades_sistema().items() if cantidad}
+        productos = self.env["product.product"].sudo().with_context(active_test=False).search_read(
+            [("is_storable", "=", True), ("tracking", "=", "none"),
+             ("company_id", "in", [False, sesion.company_id.id]),
+             "|", ("active", "=", True), ("id", "in", list(con_existencia))],
             ["name", "default_code", "barcode", "uom_id"])
         reconteo = []
         if sesion.state == "reconteo":
@@ -860,7 +934,8 @@ class SngInventarioSesion(models.Model):
         product_ids = {int(l.get("product_id") or 0) for l in lecturas}
         productos = self.env["product.product"].sudo().with_context(active_test=False).browse(
             list(product_ids - {0})).exists()
-        almacenables = set(productos.filtered("is_storable").ids)
+        con_lote = set(productos.filtered(lambda p: p.is_storable and p.tracking != "none").ids)
+        almacenables = set(productos.filtered("is_storable").ids) - con_lote
         sistema = sesion._cantidades_sistema(product_ids=almacenables, location_ids=list(ubicaciones))
 
         aceptadas, rechazadas, nuevas = [], [], []
@@ -872,7 +947,7 @@ class SngInventarioSesion(models.Model):
                 aceptadas.append(uuid)
                 continue
             motivo = sesion._app_validar_lectura(
-                item, tableta, ubicaciones, a_recontar, propios, almacenables)
+                item, tableta, ubicaciones, a_recontar, propios, almacenables, con_lote)
             if motivo:
                 rechazadas.append({"uuid": uuid, "motivo": motivo})
                 continue
@@ -900,7 +975,8 @@ class SngInventarioSesion(models.Model):
                 sesion._actualizar_provisional({(n["product_id"], n["location_id"]) for n in nuevas})
         return {"aceptadas": aceptadas, "rechazadas": rechazadas, "sesion": sesion._app_resumen(tableta)}
 
-    def _app_validar_lectura(self, item, tableta, ubicaciones, a_recontar, propios, almacenables):
+    def _app_validar_lectura(self, item, tableta, ubicaciones, a_recontar, propios, almacenables,
+                             con_lote):
         self.ensure_one()
         if self.state not in ESTADOS_CONTEO:
             return _("La sesión %s ya no está recibiendo conteos.", self.name)
@@ -917,6 +993,8 @@ class SngInventarioSesion(models.Model):
             return _("La tableta «%s» no está asignada a esta ronda de conteo.", tableta.name)
         if location_id not in ubicaciones:
             return _("La ubicación no pertenece a esta sesión.")
+        if product_id in con_lote:
+            return _("El producto lleva lote; ajústelo con una solicitud de ajuste.")
         if product_id not in almacenables:
             return _("El producto no existe o no lleva inventario.")
         if ronda == 2 and (product_id, location_id) not in a_recontar:

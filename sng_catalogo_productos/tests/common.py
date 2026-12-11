@@ -7,10 +7,10 @@ from PIL import Image
 from odoo import Command
 
 
-def imagen_png(color=(200, 30, 30, 255)):
-    """PNG chico con transparencia, como las fotos reales de producto."""
+def imagen_png(color=(200, 30, 30, 255), formato='PNG'):
+    """Imagen chica con transparencia, como las fotos reales de producto (PNG o WebP)."""
     salida = io.BytesIO()
-    Image.new('RGBA', (64, 48), color).save(salida, 'PNG')
+    Image.new('RGBA', (64, 48), color).save(salida, formato)
     return base64.b64encode(salida.getvalue())
 
 

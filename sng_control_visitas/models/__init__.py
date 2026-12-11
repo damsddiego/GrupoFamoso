@@ -7,3 +7,4 @@ from . import res_partner
 from . import sng_ruteros_visita
 from . import sng_televentas_seguimiento
 from . import sng_control_visitas_linea
+from . import sng_visita_cronograma

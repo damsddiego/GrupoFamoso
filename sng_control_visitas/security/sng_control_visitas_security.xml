@@ -42,5 +42,12 @@
             <field name="global" eval="True"/>
             <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         </record>
+
+        <record id="sng_visita_cronograma_comp_rule" model="ir.rule">
+            <field name="name">Cronograma de visitas: multi-compañía</field>
+            <field name="model_id" ref="model_sng_visita_cronograma"/>
+            <field name="global" eval="True"/>
+            <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        </record>
     </data>
 </odoo>

@@ -21,7 +21,9 @@ import unicodedata
 from datetime import datetime, timedelta
 
 import pytz
-from PIL import Image
+# odoo.tools.image hace Image.preinit() y solo deja BMP/GIF/JPEG/PNG; muchas fotos
+# de producto son WebP (todas las de SAASA), así que hay que registrar su lector.
+from PIL import Image, WebPImagePlugin  # noqa: F401
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError

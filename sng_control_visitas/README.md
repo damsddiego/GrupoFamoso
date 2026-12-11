@@ -2,7 +2,8 @@
 
 Replica en Odoo la "Matriz Control de visitas y rutas" de gerencia sobre
 módulos que ya existen: `sng_ruteros_visitas` (visita GPS desde la app de
-ruteros), `sng_sales_routes` (rutas y agente asignado) y `sales_commission_omax`.
+ruteros), `sng_sales_routes` (rutas y agente asignado), `sales_commission_omax`
+y `regalarte_customer_metrics` (indicadores del cliente).
 
 ## Qué agrega
 
@@ -44,9 +45,54 @@ ruteros), `sng_sales_routes` (rutas y agente asignado) y `sales_commission_omax`
 
 | Cron | Cuándo | Qué hace |
 |---|---|---|
-| Generar pendientes de televentas | Domingo 06:00 CR | Crea un pendiente por cliente para la semana: visitas de la semana previa marcadas "requiere televentas" o no realizadas; clientes de ruta con visita vencida según frecuencia; clientes de televentas con contacto vencido. Excluye quien ya tiene pendiente o fue contactado en los últimos 7 días. |
+| No visitados a televentas | Domingo 06:00 CR | Revisa la semana (lunes a domingo) que termina según el cronograma y crea un pendiente de televentas para cada cliente que tocaba visitar y no tiene visita en la app. |
 | Recalcular matriz | Diario 02:00 CR | Regenera el mes actual (y el anterior hasta el día 5). |
 | Resumen gerencial | Lunes 06:30 CR | Publica los KPIs y los top 15 "sin atención" / "seguimiento vencido" en el canal "Control de Visitas y Rutas". |
+
+## Cronograma de visitas (18.0.1.3.0)
+
+Reemplaza la generación anterior de pendientes (por frecuencia de visita).
+
+* **Zonas** (Ruteros › Configuración › Zonas de visita): cada zona agrupa
+  rutas (`sng.sales.route`), por ejemplo ZONA SUR = Buenos Aires, Neily,
+  San Vito… Una ruta puede estar en varias zonas.
+* **Cronograma** (Ruteros › Configuración › Cronograma de visitas): una
+  fila por agente y compañía con la zona de la semana 1, 2, 3 y 4 del mes.
+* **Semana del mes:** lunes a domingo; la semana es del mes en que cae su
+  jueves. La semana 5 repite la zona de la semana 1.
+* **A quién le toca visita:** cliente de la matriz de la compañía cuyo
+  agente asignado (`assigned_salesperson_id` en esa compañía) es el de la
+  fila y cuya ruta está en la zona de la semana.
+* **Visitado:** cualquier visita real registrada en la app para el cliente
+  en esa compañía entre el lunes y el domingo (hora de Costa Rica).
+* Los no visitados quedan como seguimiento con origen "No visitado según
+  cronograma", la zona y la semana sin visita, para la semana siguiente.
+  No se duplica: un cliente con un pendiente abierto se omite.
+* A mano: Ruteros › Configuración › No visitados a televentas (cualquier
+  semana).
+* Carga inicial desde el Excel: `sng/rafa/cargar_cronograma_visitas.py`.
+* La migración a 18.0.1.3.0 cancela los pendientes abiertos de la lógica
+  anterior (orígenes no visitado, visita pendiente, frecuencia televentas).
+
+## Indicadores del cliente en el seguimiento (18.0.1.4.0)
+
+El seguimiento de televentas muestra los mismos datos que la pestaña
+"Indicadores del Cliente" de la ficha del contacto, para que el call center
+sepa cuánto compra y cómo paga el cliente antes de llamarlo:
+
+* Formulario: bloque "Indicadores del cliente" (ventas del mes anterior y
+  actual, promedios trimestral, semestral y anual, DPP, cobranza promedio
+  mensual y trimestral, y la fecha del cálculo).
+* Lista: venta mes anterior, promedio trimestral y DPP visibles; el resto
+  como columnas opcionales.
+* `metric_id` busca el `regalarte.customer.metric` del cliente comercial en
+  la **compañía del seguimiento** (no la compañía activa del usuario, como
+  hace la ficha). Los demás campos son `related` de ese registro.
+* Todo se calcula como superusuario (`compute_sudo`): el modelo de métricas
+  solo da lectura a grupos contables y el call center no los tiene.
+* No se guarda nada nuevo: los valores vienen del cron "Recalcular métricas
+  de clientes" de `regalarte_customer_metrics` (diario, 02:00 UTC). No se
+  puede ordenar ni agrupar por esas columnas.
 
 ## Contrato con la app de ruteros
 

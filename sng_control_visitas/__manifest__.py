@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name": "SNG Control de Visitas y Rutas",
-    "version": "18.0.1.2.0",
+    "version": "18.0.1.4.0",
     "category": "Sales",
     "summary": "Control de visitas de agentes de ruta, seguimiento de televentas "
                "y matriz gerencial de cobertura por cliente",
@@ -11,13 +11,17 @@ Replica en Odoo la "Matriz Control de visitas y rutas":
 * Bloque comercial en la visita del rutero (resultado, monto, motivo sin
   venta, próxima acción, comentario) sobre sng_ruteros_visitas.
 * Seguimiento de televentas por cliente y semana, con actividades para la
-  responsable de televentas.
+  responsable de televentas y los indicadores del cliente (ventas, DPP y
+  cobranza de regalarte_customer_metrics) en la compañía del seguimiento.
 * Catálogos editables (motivos, próximas acciones, comentarios).
 * Frecuencia de visita por ruta y por cliente.
 * Matriz mensual por cliente con estado de atención, efectividad, cliente
   desatendido, responsable del próximo paso y alerta gerencial, más KPIs.
-* Crons: generación semanal de pendientes de televentas, recálculo diario
-  de la matriz y resumen gerencial semanal en Discuss.
+* Cronograma de visitas por agente (zona de la semana 1 a 4 del mes):
+  cada domingo los clientes de la zona que no se visitaron pasan a
+  seguimiento de televentas.
+* Crons: no visitados a televentas (domingo), recálculo diario de la
+  matriz y resumen gerencial semanal en Discuss.
 """,
     "author": "SNG",
     "website": "https://sngcloud.cr",
@@ -30,6 +34,7 @@ Replica en Odoo la "Matriz Control de visitas y rutas":
         "sng_sales_routes",
         "sales_commission_omax",
         "sng_cxc_report",
+        "regalarte_customer_metrics",
     ],
     "data": [
         "security/sng_control_visitas_security.xml",
@@ -40,6 +45,7 @@ Replica en Odoo la "Matriz Control de visitas y rutas":
         "views/sng_ruteros_visita_views.xml",
         "views/sng_televentas_seguimiento_views.xml",
         "wizard/sng_control_visitas_generar_wizard_views.xml",
+        "views/sng_visita_cronograma_views.xml",
         "views/sng_control_visitas_linea_views.xml",
         "views/res_partner_views.xml",
         "views/sng_sales_route_views.xml",

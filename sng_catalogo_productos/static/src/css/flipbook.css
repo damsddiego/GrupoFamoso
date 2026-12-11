@@ -190,6 +190,70 @@ body {
     display: none;
 }
 
+.cf-con-texto {
+    gap: 6px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+/* Página ampliada: capa a pantalla completa fuera de page-flip */
+.cf-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    background: #111827;
+}
+
+.cf-zoom[hidden] {
+    display: none;
+}
+
+.cf-zoom-barra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    padding-top: calc(8px + env(safe-area-inset-top));
+    background: var(--cf-banda);
+    color: #fff;
+}
+
+.cf-zoom-barra .cf-pagina {
+    min-width: 6.5em;
+}
+
+.cf-zoom-lienzo {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y pinch-zoom;
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.cf-zoom-lienzo img {
+    display: block;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    margin: 0 auto;
+    background: #fff;
+}
+
+.cf-zoom-lienzo img:not([src]) {
+    min-height: 60vh;
+}
+
+body.cf-sin-desplazar {
+    overflow: hidden;
+}
+
 .cf-pagina {
     min-width: 7.5em;
     text-align: center;
@@ -251,6 +315,22 @@ a:focus-visible {
 
     .cf-libro {
         max-width: min(100%, calc((100dvh - 150px) * 0.707));
+    }
+
+    .cf-controles {
+        gap: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+
+    .cf-indice select {
+        max-width: 42vw;
+    }
+
+    .cf-zoom-barra {
+        gap: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
     }
 }
 

@@ -31,6 +31,7 @@ CANALES = [
 ]
 
 ORIGENES = [
+    ('cronograma', 'No visitado según cronograma'),
     ('no_visitado', 'Cliente no visitado'),
     ('visita_pendiente', 'Visita pendiente según frecuencia'),
     ('solicitud_agente', 'Solicitud del agente'),
@@ -75,6 +76,14 @@ class SngTeleventasSeguimiento(models.Model):
         related='partner_id.sales_route_id', string='Ruta', store=True)
     origen = fields.Selection(
         ORIGENES, string='Origen', default='manual', required=True)
+    zona_id = fields.Many2one(
+        'sng.visita.zona', string='Zona del cronograma', readonly=True,
+        help='Zona que el agente debía recorrer la semana en que no se '
+             'visitó al cliente.')
+    semana_visita = fields.Date(
+        string='Semana sin visita', readonly=True,
+        help='Lunes de la semana del cronograma en que el cliente no fue '
+             'visitado.')
     semana = fields.Date(
         string='Semana', required=True, index=True,
         default=lambda self: self._sng_lunes(fields.Date.context_today(self)),
@@ -118,7 +127,51 @@ class SngTeleventasSeguimiento(models.Model):
     vencido = fields.Boolean(
         string='Vencido', compute='_compute_vencido', search='_search_vencido')
 
+    # Indicadores del cliente (regalarte_customer_metrics) en la compañía del
+    # seguimiento. Se leen como superusuario: televentas no tiene permisos
+    # contables, pero necesita ver cuánto compra y paga el cliente al llamar.
+    metric_id = fields.Many2one(
+        'regalarte.customer.metric', string='Indicadores del cliente',
+        compute='_compute_metric_id', compute_sudo=True)
+    metric_venta_mes_actual = fields.Monetary(
+        related='metric_id.customer_current_month_sales',
+        string='Venta mes actual', currency_field='currency_id')
+    metric_venta_mes_anterior = fields.Monetary(
+        related='metric_id.customer_previous_month_sales',
+        string='Venta mes anterior', currency_field='currency_id')
+    metric_promedio_trimestral = fields.Monetary(
+        related='metric_id.customer_quarterly_avg_sales',
+        string='Promedio trimestral', currency_field='currency_id')
+    metric_promedio_semestral = fields.Monetary(
+        related='metric_id.customer_semiannual_avg_sales',
+        string='Promedio semestral', currency_field='currency_id')
+    metric_promedio_anual = fields.Monetary(
+        related='metric_id.customer_annual_avg_sales',
+        string='Promedio anual', currency_field='currency_id')
+    metric_dpp_dias = fields.Float(
+        related='metric_id.customer_dpp_days', string='DPP (días)')
+    metric_cobranza_mensual = fields.Monetary(
+        related='metric_id.customer_monthly_collection_avg',
+        string='Promedio cobranza mensual', currency_field='currency_id')
+    metric_cobranza_trimestral = fields.Monetary(
+        related='metric_id.customer_quarterly_collection_avg',
+        string='Promedio cobranza trimestral', currency_field='currency_id')
+    metric_actualizacion = fields.Datetime(
+        related='metric_id.customer_metrics_last_update',
+        string='Indicadores al')
+
     # ----------------------------------------------------------------- computes
+
+    @api.depends('partner_id', 'company_id')
+    def _compute_metric_id(self):
+        metrics = self.env['regalarte.customer.metric'].search([
+            ('partner_id', 'in', self.partner_id.commercial_partner_id.ids),
+            ('company_id', 'in', self.company_id.ids),
+        ])
+        por_cliente = {(m.partner_id.id, m.company_id.id): m for m in metrics}
+        for rec in self:
+            rec.metric_id = por_cliente.get(
+                (rec.partner_id.commercial_partner_id.id, rec.company_id.id))
 
     @api.depends('partner_id', 'partner_id.commercial_name', 'semana')
     def _compute_name(self):

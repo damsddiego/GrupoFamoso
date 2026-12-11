@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sng_comercial_ventas_marca_wizard_form" model="ir.ui.view">
+        <field name="name">sng.comercial.ventas.marca.wizard.form</field>
+        <field name="model">sng.comercial.ventas.marca.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Descargar ventas por marca">
+                <p class="text-muted">
+                    Facturas y notas de crédito publicadas de la compañía, sin IVA y en su moneda,
+                    por marca, producto, cliente y vendedor. Sin marcas elegidas salen todas.
+                </p>
+                <group>
+                    <group>
+                        <field name="company_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <group>
+                        <field name="marca_ids" widget="many2many_tags" options="{'no_create': True}"
+                               placeholder="Todas las marcas"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_descargar_excel" type="object" string="Descargar Excel" class="btn-primary"/>
+                    <button special="cancel" string="Cerrar" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sng_comercial_ventas_marca_wizard" model="ir.actions.act_window">
+        <field name="name">Descargar ventas por marca</field>
+        <field name="res_model">sng.comercial.ventas.marca.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

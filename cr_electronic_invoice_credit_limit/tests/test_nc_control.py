@@ -607,6 +607,70 @@ class TestNcControl(TransactionCase):
 
         self.assertEqual(credit_note.state, "draft")
 
+    def _nc_historica_rechazada_con_recepcion_validada(self):
+        credit_note = self._nota_de_credito(
+            "01",
+            sng_devuelve_mercaderia="no",
+            sng_motivo_anulacion_id=self.motivo.id,
+        )
+        credit_note.action_post()
+        picking = self._recepcion_historica(credit_note)
+        for move in picking.move_ids:
+            move.quantity = move.product_uom_qty
+            move.picked = True
+        picking.with_context(skip_sms=True, skip_backorder=True).button_validate()
+        credit_note.state_tributacion = "rechazado"
+        return credit_note, picking
+
+    def test_nc_rechazada_con_reemplazo_se_anula_y_el_reemplazo_hereda_la_recepcion(self):
+        credit_note, picking = self._nc_historica_rechazada_con_recepcion_validada()
+        # El reemplazo se hace a mano contra la misma factura: el tope de monto
+        # no deja revertirla otra vez mientras la rechazada siga confirmada.
+        reemplazo = credit_note.copy({
+            "invoice_id": self.invoice.id,
+            "reference_code_id": credit_note.reference_code_id.id,
+            "reference_document_id": credit_note.reference_document_id.id,
+            "sng_motivo_anulacion_id": self.motivo.id,
+        })
+        reemplazo.action_post()
+        self.assertNotEqual(reemplazo.state_tributacion, "rechazado")
+
+        credit_note.button_draft()
+        credit_note.button_cancel()
+
+        self.assertEqual(credit_note.state, "cancel")
+        self.assertEqual(picking.state, "done")
+        self.assertFalse(credit_note.stock_return_picking_id)
+        self.assertEqual(reemplazo.stock_return_picking_id, picking)
+        # La recepción sigue protegida, ahora por la nota de crédito vigente.
+        with self.assertRaisesRegex(UserError, "recepción validada"):
+            reemplazo.button_draft()
+
+    def test_nc_rechazada_sin_reemplazo_no_vuelve_a_borrador(self):
+        credit_note, picking = self._nc_historica_rechazada_con_recepcion_validada()
+
+        with self.assertRaisesRegex(UserError, "la reemplaza"):
+            credit_note.button_draft()
+
+        self.assertEqual(credit_note.state, "posted")
+        self.assertEqual(credit_note.stock_return_picking_id, picking)
+
+    def test_nc_aceptada_con_otra_nc_sobre_la_factura_sigue_bloqueada(self):
+        credit_note, picking = self._nc_historica_rechazada_con_recepcion_validada()
+        credit_note.state_tributacion = "aceptado"
+        otra = credit_note.copy({
+            "invoice_id": self.invoice.id,
+            "reference_code_id": credit_note.reference_code_id.id,
+            "reference_document_id": credit_note.reference_document_id.id,
+            "sng_motivo_anulacion_id": self.motivo.id,
+        })
+        otra.action_post()
+
+        with self.assertRaisesRegex(UserError, "recepción validada"):
+            credit_note._sng_check_recepciones_anteriores()
+
+        self.assertEqual(credit_note.stock_return_picking_id, picking)
+
     def test_duplicar_nc_no_copia_la_recepcion(self):
         credit_note = self._nota_de_credito(
             "01",

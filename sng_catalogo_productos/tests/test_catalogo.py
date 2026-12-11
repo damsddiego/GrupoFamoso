@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
+import base64
 from datetime import timedelta
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
-from .common import CatalogoCommon
+from .common import CatalogoCommon, imagen_png
 
 
 @tagged('post_install', '-at_install')
@@ -67,6 +68,15 @@ class TestCatalogo(CatalogoCommon, TransactionCase):
         tarjeta = datos['secciones'][0]['grupos'][0]['filas'][0][0]
         self.assertEqual(tarjeta['marca'], 'Alfa')
         self.assertEqual(tarjeta['codigo'], 'LL-01')
+        self.assertTrue(tarjeta['foto'].startswith('data:image/jpeg;base64,'))
+
+    def test_foto_webp(self):
+        # Odoo solo precarga BMP/GIF/JPEG/PNG en PIL; las fotos de SAASA son WebP
+        webp = imagen_png(formato='WEBP')
+        self.assertEqual(base64.b64decode(webp)[8:12], b'WEBP')
+        self.p_aceite.image_1920 = webp
+        self.assertEqual(self.p_aceite.image_512[:4], b'UklG', 'Odoo guarda el WebP tal cual')
+        tarjeta = self._catalogo(self.cia_a)._tarjeta(self.p_aceite)
         self.assertTrue(tarjeta['foto'].startswith('data:image/jpeg;base64,'))
 
     def test_seis_productos_por_pagina(self):

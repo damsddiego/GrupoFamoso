@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import base64
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -10,6 +9,7 @@ from odoo.exceptions import UserError, ValidationError
 
 from ..models.sng_comercial_sell_report import ZONA_HORARIA
 from ..report import sell_in_out_xlsx
+from .descarga import descargar
 
 
 class SngComercialSellWizard(models.TransientModel):
@@ -164,26 +164,7 @@ class SngComercialSellWizard(models.TransientModel):
 
     def action_descargar_excel(self):
         self.ensure_one()
-        nombre, contenido = self._excel()
-        Attachment = self.env['ir.attachment']
-        # Limpia los archivos anteriores del mismo usuario para no acumular adjuntos.
-        Attachment.search([
-            ('res_model', '=', self._name),
-            ('create_uid', '=', self.env.uid),
-        ]).unlink()
-        adjunto = Attachment.create({
-            'name': nombre,
-            'type': 'binary',
-            'datas': base64.b64encode(contenido),
-            'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'res_model': self._name,
-            'res_id': self.id,
-        })
-        return {
-            'type': 'ir.actions.act_url',
-            'url': '/web/content/%d?download=true' % adjunto.id,
-            'target': 'download',
-        }
+        return descargar(self, *self._excel())
 
     def action_ver_analisis(self):
         self.ensure_one()

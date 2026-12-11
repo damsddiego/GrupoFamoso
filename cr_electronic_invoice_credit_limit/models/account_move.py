@@ -300,17 +300,80 @@ class AccountMove(models.Model):
                 return False
         return True
 
-    def _sng_check_recepciones_anteriores(self):
-        validadas = self._sng_recepciones_anteriores().filtered(
+    def _sng_recepciones_validadas_vigentes(self):
+        return self._sng_recepciones_anteriores().filtered(
             lambda picking: picking.state == 'done'
             and not self._sng_recepcion_devuelta(picking)
         )
+
+    def _sng_nc_de_reemplazo(self):
+        """Nota de crédito vigente que sustituye a una rechazada por Hacienda.
+
+        Es otra nota de crédito confirmada y no rechazada sobre la misma
+        factura, sin devolución ni recepción propias.
+        """
+        self.ensure_one()
+        original = self.reversed_entry_id or self.invoice_id
+        if self.state_tributacion != 'rechazado' or not original:
+            return self.browse()
+        return self.search([
+            ('move_type', '=', 'out_refund'),
+            ('state', '=', 'posted'),
+            ('id', '!=', self.id),
+            ('company_id', '=', self.company_id.id),
+            ('state_tributacion', '!=', 'rechazado'),
+            ('sng_return_id', '=', False),
+            ('stock_return_picking_id', '=', False),
+            '|', ('reversed_entry_id', '=', original.id), ('invoice_id', '=', original.id),
+        ], order='id desc', limit=1)
+
+    def _sng_check_recepciones_anteriores(self):
+        validadas = self.env['stock.picking']
+        rechazadas = self.browse()
+        for move in self:
+            pickings = move._sng_recepciones_validadas_vigentes()
+            # La rechazada por Hacienda no vale: si ya tiene reemplazo, la
+            # recepción queda respaldada por esa nota de crédito.
+            if pickings and not move._sng_nc_de_reemplazo():
+                validadas |= pickings
+                if move.state_tributacion == 'rechazado':
+                    rechazadas |= move
         if validadas:
-            raise UserError(_(
+            mensaje = _(
                 "No puede anular la nota de crédito porque tiene una recepción validada "
                 "(%(pickings)s): esa mercadería ya entró a bodega.\n\n"
                 "Primero devuelva la recepción desde Inventario."
-            ) % {'pickings': ', '.join(validadas.mapped('name'))})
+            ) % {'pickings': ', '.join(validadas.mapped('name'))}
+            if rechazadas:
+                mensaje += "\n\n" + _(
+                    "Si Hacienda la rechazó, confirme primero la nota de crédito que "
+                    "la reemplaza sobre la misma factura; después podrá anular esta."
+                )
+            raise UserError(mensaje)
+
+    def _sng_pasar_recepciones_al_reemplazo(self):
+        """Al anular una rechazada, su recepción validada pasa a la NC vigente."""
+        for move in self:
+            pickings = move._sng_recepciones_validadas_vigentes()
+            reemplazo = pickings and move._sng_nc_de_reemplazo()
+            if not reemplazo:
+                continue
+            reemplazo.write({
+                'stock_return_picking_id': move.stock_return_picking_id.id,
+                'return_location_id': move.return_location_id.id,
+            })
+            move.stock_return_picking_id = False
+            nota = _(
+                "La recepción %(picking)s pasó de la nota de crédito %(rechazada)s, "
+                "rechazada por Hacienda y anulada, a la nota de crédito %(reemplazo)s "
+                "que la reemplaza."
+            ) % {
+                'picking': ', '.join(pickings.mapped('name')),
+                'rechazada': move.name,
+                'reemplazo': reemplazo.name,
+            }
+            move.message_post(body=nota)
+            reemplazo.message_post(body=nota)
 
     def _sng_cancelar_recepciones_anteriores(self):
         # Anular la nota de crédito anula su recepción pendiente; quien anula
@@ -322,12 +385,14 @@ class AccountMove(models.Model):
     def button_draft(self):
         self._sng_check_recepciones_anteriores()
         res = super().button_draft()
+        self._sng_pasar_recepciones_al_reemplazo()
         self._sng_cancelar_recepciones_anteriores()
         return res
 
     def button_cancel(self):
         self._sng_check_recepciones_anteriores()
         res = super().button_cancel()
+        self._sng_pasar_recepciones_al_reemplazo()
         self._sng_cancelar_recepciones_anteriores()
         return res
 

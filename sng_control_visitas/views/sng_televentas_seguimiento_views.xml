@@ -14,6 +14,8 @@
                 <field name="vendedor_id" optional="show"/>
                 <field name="sales_route_id" optional="show"/>
                 <field name="origen" optional="show"/>
+                <field name="zona_id" optional="show"/>
+                <field name="semana_visita" optional="hide"/>
                 <field name="responsable_id" widget="many2one_avatar_user" optional="show"/>
                 <field name="estado" widget="badge"
                        decoration-warning="estado == 'pendiente'"
@@ -26,6 +28,14 @@
                 <field name="proxima_accion_id" optional="show"/>
                 <field name="fecha_proxima_accion" optional="show"/>
                 <field name="vencido" column_invisible="1"/>
+                <field name="metric_venta_mes_anterior" optional="show"/>
+                <field name="metric_promedio_trimestral" optional="show"/>
+                <field name="metric_dpp_dias" optional="show"/>
+                <field name="metric_venta_mes_actual" optional="hide"/>
+                <field name="metric_promedio_semestral" optional="hide"/>
+                <field name="metric_promedio_anual" optional="hide"/>
+                <field name="metric_cobranza_mensual" optional="hide"/>
+                <field name="metric_cobranza_trimestral" optional="hide"/>
                 <field name="sin_comentario" optional="hide"/>
                 <field name="activity_ids" widget="list_activity" optional="hide"/>
                 <field name="company_id" groups="base.group_multi_company" optional="hide"/>
@@ -58,6 +68,8 @@
                             <field name="sales_route_id"/>
                             <field name="visita_id"/>
                             <field name="origen"/>
+                            <field name="zona_id" invisible="not zona_id"/>
+                            <field name="semana_visita" invisible="not semana_visita"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                         </group>
                         <group string="Planificación">
@@ -65,6 +77,21 @@
                             <field name="fecha_limite"/>
                             <field name="responsable_id" widget="many2one_avatar_user"/>
                             <field name="vencido" invisible="1"/>
+                        </group>
+                    </group>
+                    <group string="Indicadores del cliente">
+                        <group string="Ventas">
+                            <field name="metric_venta_mes_anterior"/>
+                            <field name="metric_venta_mes_actual"/>
+                            <field name="metric_promedio_trimestral"/>
+                            <field name="metric_promedio_semestral"/>
+                            <field name="metric_promedio_anual"/>
+                        </group>
+                        <group string="Pago y cobranza">
+                            <field name="metric_dpp_dias"/>
+                            <field name="metric_cobranza_mensual"/>
+                            <field name="metric_cobranza_trimestral"/>
+                            <field name="metric_actualizacion"/>
                         </group>
                     </group>
                     <group string="Gestión" col="4">
@@ -171,6 +198,8 @@
                         domain="[('estado', '=', 'pendiente'), ('responsable_id', '=', uid)]"/>
                 <filter name="pendientes" string="Pendientes" domain="[('estado', '=', 'pendiente')]"/>
                 <filter name="vencidos" string="Vencidos" domain="[('vencido', '=', True)]"/>
+                <filter name="cronograma" string="No visitados según cronograma"
+                        domain="[('origen', '=', 'cronograma')]"/>
                 <filter name="realizados" string="Realizados" domain="[('estado', '=', 'realizado')]"/>
                 <separator/>
                 <filter name="esta_semana" string="Esta semana"
@@ -186,6 +215,7 @@
                     <filter name="group_ruta" string="Ruta" context="{'group_by': 'sales_route_id'}"/>
                     <filter name="group_resultado" string="Resultado" context="{'group_by': 'resultado'}"/>
                     <filter name="group_origen" string="Origen" context="{'group_by': 'origen'}"/>
+                    <filter name="group_zona" string="Zona" context="{'group_by': 'zona_id'}"/>
                     <filter name="group_responsable" string="Responsable" context="{'group_by': 'responsable_id'}"/>
                 </group>
             </search>
@@ -200,8 +230,9 @@
         <field name="context">{'search_default_pendientes': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Sin seguimientos de televentas</p>
-            <p>Los pendientes se generan cada lunes para los clientes no visitados o
-               que el agente transfirió a televentas. También puede crearlos a mano.</p>
+            <p>Cada domingo se crean los pendientes de los clientes que tocaba
+               visitar según el cronograma y no tienen visita en la app. También
+               puede crearlos a mano.</p>
         </field>
     </record>
 </odoo>

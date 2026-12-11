@@ -3,6 +3,7 @@ from odoo import Command
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from ..hooks import marcar_atributos
 from .common import ComercialCommon
 
 
@@ -14,6 +15,12 @@ class TestClasificacion(ComercialCommon):
         self.assertEqual(template.sng_pilar_id, self.pilar)
         self.assertEqual(template.sng_base_id, self.base)
         self.assertEqual(template.sng_volumen_id, self.vol_5)
+        self.assertEqual(template.sng_litros_unidad, 5.0)
+
+    def test_la_marca_no_cambia_la_clasificacion(self):
+        template = self._producto('Aceite con marca', 'COM-CLA-4', self.pilar, volumen=self.vol_5,
+                                  marca=self.marca_a).product_tmpl_id
+        self.assertEqual(template.sng_pilar_id, self.pilar)
         self.assertEqual(template.sng_litros_unidad, 5.0)
 
     def test_sin_atributos_queda_vacia(self):
@@ -45,6 +52,39 @@ class TestClasificacion(ComercialCommon):
         with self.assertRaises(ValidationError):
             self.env['product.attribute'].create({
                 'name': 'Otro pilar', 'create_variant': 'no_variant', 'sng_comercial_rol': 'pilar'})
+
+    def _atributo_con_productos(self, nombre, con_producto=True):
+        attribute = self.env['product.attribute'].create({'name': nombre, 'create_variant': 'no_variant'})
+        valor = self.env['product.attribute.value'].create({'name': '%s valor' % nombre, 'attribute_id': attribute.id})
+        if con_producto:
+            self.env['product.template'].create({
+                'name': 'Producto con %s' % nombre,
+                'attribute_line_ids': [Command.create({
+                    'attribute_id': attribute.id, 'value_ids': [Command.set(valor.ids)]})],
+            })
+        return attribute
+
+    def test_hook_marca_elige_el_atributo_con_productos(self):
+        self.attr['marca'].sng_comercial_rol = False
+        marca = self._atributo_con_productos('Marca')
+        brand = self._atributo_con_productos('BRAND', con_producto=False)
+        marcar_atributos(self.env)
+        self.assertEqual(marca.sng_comercial_rol, 'marca')
+        self.assertFalse(brand.sng_comercial_rol)
+
+    def test_hook_marca_ambiguo_no_marca(self):
+        self.attr['marca'].sng_comercial_rol = False
+        marca = self._atributo_con_productos('Marca')
+        brand = self._atributo_con_productos('Brand')
+        marcar_atributos(self.env)
+        self.assertFalse(marca.sng_comercial_rol)
+        self.assertFalse(brand.sng_comercial_rol)
+
+    def test_hook_no_cambia_una_marca_ya_configurada(self):
+        otra = self._atributo_con_productos('Marca')
+        marcar_atributos(self.env)
+        self.assertEqual(self.attr['marca'].sng_comercial_rol, 'marca')
+        self.assertFalse(otra.sng_comercial_rol)
 
     def test_marcar_volumen_propone_litros(self):
         self.attr['volumen'].sng_comercial_rol = False

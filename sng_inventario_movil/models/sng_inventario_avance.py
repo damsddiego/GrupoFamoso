@@ -7,7 +7,7 @@ lo ven el responsable y Gerencia; las tabletas siguen contando a ciegas.
 
 La existencia de comparación es la misma que usará el cierre: para lo
 contado, la que había cuando llegó la primera lectura; para lo pendiente, la
-actual."""
+actual. Lo que lleva lote no entra en el inventario móvil."""
 from odoo import _, fields, models, tools
 
 
@@ -25,7 +25,7 @@ class SngInventarioAvance(models.Model):
         "stock.quant": ["product_id", "location_id", "quantity"],
         "stock.location": ["parent_path", "usage"],
         "product.product": ["default_code", "standard_price", "product_tmpl_id"],
-        "product.template": ["categ_id"],
+        "product.template": ["categ_id", "tracking"],
     }
 
     sesion_id = fields.Many2one("sng.inventario.sesion", string="Sesión", readonly=True)
@@ -86,6 +86,9 @@ class SngInventarioAvance(models.Model):
                   JOIN stock_location l ON l.parent_path LIKE ses.parent_path || '%%'
                                        AND l.usage = 'internal'
                   JOIN stock_quant q ON q.location_id = l.id
+                  JOIN product_product qp ON qp.id = q.product_id
+                  JOIN product_template qt ON qt.id = qp.product_tmpl_id
+                 WHERE qt.tracking = 'none'
                  GROUP BY ses.id, q.product_id, q.location_id
             ), filas AS (
                 SELECT COALESCE(lec.sesion_id, sis.sesion_id) AS sesion_id,

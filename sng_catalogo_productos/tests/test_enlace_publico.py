@@ -46,6 +46,10 @@ class TestEnlacePublico(CatalogoCommon, HttpCase):
         self.assertTrue(html.startswith('<!DOCTYPE html>'))
         self.assertIn('Catálogo Protire', html)
         self.assertIn(f'data-pdf="/catalogo/{self.catalogo.id}/{self.catalogo.token_publico}/pdf?v=', html)
+        # Modo ampliado para celular y estáticos con la versión (los celulares los guardan días)
+        self.assertIn('id="cf-zoom"', html)
+        self.assertIn('id="cf-ampliar"', html)
+        self.assertRegex(html, r'flipbook\.js\?v=18\.0\.\d+\.\d+\.\d+"')
         # Sin scripts ni estilos en línea: la CSP los bloquearía
         self.assertNotRegex(html, r'<script(?![^>]*\bsrc=)[^>]*>')
         self.assertNotIn(' style=', html)

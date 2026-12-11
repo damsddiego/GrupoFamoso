@@ -141,6 +141,8 @@ class RejectedInvoiceReplacementHistory(models.Model):
                 rec._update_current_flag()
                 rec._sync_replacement_invoice()
                 rec._post_chatter_messages()
+                # Un reemplazo vinculado ya aceptado deja cancelar el rechazado.
+                rec.rejected_invoice_id._sng_cancelar_rechazada_reemplazada()
         return records
 
     def write(self, vals):
@@ -151,6 +153,7 @@ class RejectedInvoiceReplacementHistory(models.Model):
                     rec._update_current_flag()
                     rec._sync_replacement_invoice()
                     rec._post_chatter_messages()
+                    rec.rejected_invoice_id._sng_cancelar_rechazada_reemplazada()
         return res
 
     def unlink(self):

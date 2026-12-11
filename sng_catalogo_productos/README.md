@@ -20,6 +20,24 @@ regeneran enlaces.
    `/catalogo/<id>/<token>` lo muestra con PDF.js (el de Odoo) y page-flip, y
    `/catalogo/<id>/<token>/pdf` lo entrega para descargar.
 
+Fotos: se incrustan en el PDF como JPEG de 512 px con fondo blanco (`_imagen_jpeg`).
+Odoo solo deja abrir BMP/GIF/JPEG/PNG en PIL (`Image.preinit()` en
+`odoo/tools/image.py`) y muchas fotos de producto son WebP, así que el modelo
+importa `PIL.WebPImagePlugin` (desde 18.0.1.0.1; antes salían «Sin foto»).
+
+Visor (`static/src/js/flipbook.js`): PDF.js dibuja cada página en un canvas que se
+pasa a JPEG dentro de un `<img>` (page-flip clona las páginas al voltearlas y un
+canvas clonado sale en blanco); solo se dibujan las páginas cercanas a la actual.
+En computadora se ven dos páginas y en celular una. Como en el celular una página
+A4 entera queda chica y page-flip se queda con los gestos táctiles (no deja
+pellizcar), hay un modo **Ampliar**: botón en la barra o doble toque/doble clic
+sobre una página. Abre esa página en alta resolución (hasta 2.400 px) en una capa
+aparte donde se acerca con − / + (100 % a 300 %), se pellizca y se desplaza, y se
+puede pasar de página; al cerrar, el libro queda en la última página vista. Para
+que el doble toque no hojee, page-flip va con `disableFlipByClick` (un toque solo
+hojea en las esquinas; deslizar sigue hojeando). Los estáticos se piden con
+`?v=<versión del módulo>` porque los celulares los guardan varios días.
+
 Agrupación: por categoría (el **nivel** decide si la sección es la categoría raíz o
 una subcategoría) o por marca (atributo con *Is Brand?* de Theme Prime). Cada
 sección empieza en página nueva; las páginas llevan 6 productos (2 × 3). Si hay más

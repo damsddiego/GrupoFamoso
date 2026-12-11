@@ -569,118 +569,15 @@ class SngControlVisitasLinea(models.Model):
 
     @api.model
     def _sng_cron_generar_pendientes(self):
-        """Crea los pendientes de televentas de la semana que empieza.
+        """Pasa a televentas los clientes del cronograma que no se visitaron.
 
-        Corre el domingo (Grupo Famoso) o el lunes: la semana objetivo es
-        la del lunes siguiente si hoy es domingo, o la actual en cualquier
-        otro día. Así el domingo a las 06:00 los pendientes quedan listos
-        para el lunes y "semana previa" es la que acaba de terminar."""
-        Seg = self.env['sng.televentas.seguimiento']
-        Visita = self.env['sng.ruteros.visita']
+        Corre el domingo: evalúa la semana (lunes a domingo) que termina hoy
+        y deja los pendientes para la semana que empieza. Ver
+        `sng.visita.cronograma._sng_generar_pendientes`."""
+        Cronograma = self.env['sng.visita.cronograma']
         hoy = fields.Date.context_today(self)
-        semana = Seg._sng_lunes(hoy + timedelta(days=1))
-        prev_ini = semana - timedelta(days=7)
-        prev_fin = semana - timedelta(days=1)
-
-        for company in self.env['res.company'].search([]):
-            partners, ultimas = self._sng_clientes_maestros(company)
-            con_pendiente = set(Seg.search([
-                ('company_id', '=', company.id),
-                ('estado', '=', 'pendiente'),
-            ]).mapped('partner_id').ids)
-            recientes = set(Seg.search([
-                ('company_id', '=', company.id),
-                ('estado', '=', 'realizado'),
-                ('fecha_seguimiento', '>=', hoy - timedelta(days=7)),
-            ]).mapped('partner_id').ids)
-            excluidos = con_pendiente | recientes
-            candidatos = {}  # partner_id -> (origen, visita)
-
-            # a) visitas de la semana previa que piden televentas
-            visitas = Visita.search([
-                ('company_id', '=', company.id),
-                ('partner_id', 'in', partners.ids),
-                ('fecha_inicio', '>=', fields.Datetime.to_datetime(prev_ini)),
-                ('fecha_inicio', '<', fields.Datetime.to_datetime(
-                    semana + timedelta(days=1))),
-            ], order='fecha_inicio desc')
-            for v in visitas:
-                fecha = v._sng_fecha_visita()
-                if not (prev_ini <= fecha <= prev_fin):
-                    continue
-                pid = v.partner_id.id
-                if pid in excluidos or pid in candidatos:
-                    continue
-                if v.requiere_seguimiento_televentas or not v._es_visita_real():
-                    if v.seguimiento_ids:
-                        continue
-                    origen = ('solicitud_agente'
-                              if v.requiere_seguimiento_televentas
-                              else 'no_visitado')
-                    candidatos[pid] = (origen, v)
-
-            visitados_prev = set()
-            for v in visitas:
-                if v._es_visita_real():
-                    visitados_prev.add(v.partner_id.id)
-
-            limite_inactivo = hoy - timedelta(days=365)
-            for partner in partners:
-                pid = partner.id
-                if pid in excluidos or pid in candidatos:
-                    continue
-                tipo = partner.sng_tipo_atencion or 'ruta'
-                frec = partner.sng_frecuencia_visita or 'mensual'
-                dias = DIAS_FRECUENCIA.get(frec)
-                if frec == 'sin_visita':
-                    continue
-                if tipo == 'ruta':
-                    # b) visita esperada y vencida sin visita real
-                    proxima = partner.sng_fecha_proxima_visita
-                    ultima_factura = ultimas.get(pid)
-                    if pid in visitados_prev:
-                        continue
-                    if proxima and proxima <= prev_fin:
-                        candidatos[pid] = ('visita_pendiente', Visita)
-                    elif (not partner.sng_fecha_ultima_visita
-                          and ultima_factura
-                          and ultima_factura >= limite_inactivo):
-                        candidatos[pid] = ('visita_pendiente', Visita)
-                else:
-                    # c) contacto de televentas vencido según frecuencia
-                    ultimo = partner.sng_fecha_ultimo_contacto_televentas
-                    if not dias:
-                        continue
-                    if not ultimo or ultimo + timedelta(days=dias) <= prev_fin:
-                        candidatos[pid] = ('frecuencia_televentas', Visita)
-
-            vals_list = [{
-                'partner_id': pid,
-                'company_id': company.id,
-                'visita_id': visita.id if visita else False,
-                'origen': origen,
-                'semana': semana,
-            } for pid, (origen, visita) in candidatos.items()]
-            creados = Seg.create(vals_list) if vals_list else Seg
-            conteo = {}
-            for origen, _v in candidatos.values():
-                conteo[origen] = conteo.get(origen, 0) + 1
-            _logger.info(
-                'sng_control_visitas: %s pendientes de televentas creados '
-                'para %s semana %s (%s)', len(creados), company.name,
-                semana, conteo)
-            self._sng_publicar(company, Markup(
-                '<p><b>%s</b><br/>%s</p>') % (
-                _('📞 Televentas — semana del %(semana)s — %(comp)s',
-                  semana=semana.strftime('%d/%m/%Y'), comp=company.name),
-                _('%(n)s seguimientos pendientes generados '
-                  '(no visitados: %(a)s, visita pendiente: %(b)s, '
-                  'solicitud del agente: %(c)s, frecuencia televentas: %(d)s).',
-                  n=len(creados),
-                  a=conteo.get('no_visitado', 0),
-                  b=conteo.get('visita_pendiente', 0),
-                  c=conteo.get('solicitud_agente', 0),
-                  d=conteo.get('frecuencia_televentas', 0))))
+        Cronograma._sng_generar_pendientes(
+            Cronograma._sng_lunes_a_evaluar(hoy))
         return True
 
     @api.model

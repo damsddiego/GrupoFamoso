@@ -49,6 +49,24 @@ action = env['ir.actions.act_window']._for_xml_id(xmlid)
               action="action_sng_visita_catalogo"
               sequence="10"/>
 
+    <menuitem id="menu_sng_visita_cronograma"
+              name="Cronograma de visitas"
+              parent="menu_sng_control_visitas_config"
+              action="action_sng_visita_cronograma"
+              sequence="5"/>
+
+    <menuitem id="menu_sng_visita_zona"
+              name="Zonas de visita"
+              parent="menu_sng_control_visitas_config"
+              action="action_sng_visita_zona"
+              sequence="6"/>
+
+    <menuitem id="menu_sng_visita_cronograma_generar"
+              name="No visitados a televentas"
+              parent="menu_sng_control_visitas_config"
+              action="action_sng_visita_cronograma_generar_wizard"
+              sequence="7"/>
+
     <menuitem id="menu_sng_control_visitas_rutas"
               name="Rutas y frecuencias"
               parent="menu_sng_control_visitas_config"

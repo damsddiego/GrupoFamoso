@@ -9,3 +9,8 @@ access_sng_control_visitas_linea_user,sng.control.visitas.linea user,model_sng_c
 access_sng_control_visitas_linea_manager,sng.control.visitas.linea manager,model_sng_control_visitas_linea,group_control_visitas_manager,1,1,1,1
 access_sng_control_visitas_linea_account,sng.control.visitas.linea contabilidad,model_sng_control_visitas_linea,account.group_account_invoice,1,0,0,0
 access_sng_control_visitas_generar_wizard,sng.control.visitas.generar.wizard,model_sng_control_visitas_generar_wizard,group_control_visitas_manager,1,1,1,1
+access_sng_visita_zona_user,sng.visita.zona user,model_sng_visita_zona,group_control_visitas_user,1,0,0,0
+access_sng_visita_zona_manager,sng.visita.zona manager,model_sng_visita_zona,group_control_visitas_manager,1,1,1,1
+access_sng_visita_cronograma_user,sng.visita.cronograma user,model_sng_visita_cronograma,group_control_visitas_user,1,0,0,0
+access_sng_visita_cronograma_manager,sng.visita.cronograma manager,model_sng_visita_cronograma,group_control_visitas_manager,1,1,1,1
+access_sng_visita_cronograma_generar_wizard,sng.visita.cronograma.generar.wizard,model_sng_visita_cronograma_generar_wizard,group_control_visitas_manager,1,1,1,1

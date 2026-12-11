@@ -64,12 +64,13 @@
                             confirm="Lo que no se haya recontado se queda con el primer conteo. ¿Continuar?"/>
                     <button name="action_aplicar_ajuste" type="object" string="Aplicar ajuste"
                             class="btn-primary" invisible="state != 'revision'"
-                            groups="sng_inventory_adjustment_history.group_inventory_adjustment_approver"
+                            groups="stock_adjustment_approval.group_stock_adjustment_approver"
                             confirm="Se crearán los movimientos de ajuste y su valoración contable. ¿Aplicar?"/>
                     <button name="action_guardar_codigos" type="object" string="Guardar códigos leídos"
                             invisible="state not in ('revision', 'aplicado')"
                             groups="sng_inventario_movil.group_responsable"
-                            help="Guarda como código de barras del producto el código que leyó el lector, si el producto no tiene uno."/>
+                            confirm="Se guardará como código de barras lo que el lector leyó y hubo que asociar a mano a un producto. Úselo solo si se contó con lector: lo que se escribió con el teclado y no coincidió con nada también quedaría como código de barras. ¿Continuar?"
+                            help="Guarda como código de barras del producto el código que leyó el lector, si el producto no tiene uno. No guarda la referencia interna."/>
                     <button name="%(sng_inventario_movil.action_report_acta_inventario)d" type="action"
                             string="Imprimir acta" invisible="state not in ('revision', 'aplicado')"/>
                     <button name="action_cancelar" type="object" string="Cancelar"
@@ -104,6 +105,7 @@
                         </group>
                         <group string="Quién cuenta">
                             <field name="responsable_id" readonly="state not in ('borrador', 'conteo')"/>
+                            <field name="participante_ids" widget="many2many_tags" invisible="not participante_ids"/>
                             <field name="dispositivo_ids" widget="many2many_tags"
                                    readonly="state not in ('borrador', 'conteo')"
                                    placeholder="Cualquier tableta activa"/>
@@ -232,6 +234,7 @@
                                     <field name="valor_diferencia" sum="Total"/>
                                     <field name="currency_id" column_invisible="1"/>
                                     <field name="ajuste_manual" optional="show"/>
+                                    <field name="corregido_por_id" optional="hide"/>
                                     <field name="dispositivo_ids" widget="many2many_tags" optional="show"/>
                                     <field name="reconteo_conflicto" optional="show"/>
                                     <field name="qty_sistema_aplicacion" optional="hide"/>
@@ -329,6 +332,7 @@
                 <field name="currency_id" column_invisible="1"/>
                 <field name="requiere_reconteo" optional="hide"/>
                 <field name="ajuste_manual" optional="show"/>
+                <field name="corregido_por_id" optional="hide"/>
                 <field name="reconteo_conflicto" optional="hide"/>
                 <field name="dispositivo_ids" widget="many2many_tags" optional="hide"/>
                 <field name="nota" readonly="state != 'revision'" optional="show"/>
@@ -461,7 +465,7 @@
     <menuitem id="menu_sng_inventario_movil" name="Inventario móvil"
               parent="stock.menu_stock_adjustments" sequence="40"
               action="action_sng_inventario_sesion"
-              groups="sng_inventario_movil.group_responsable,sng_inventory_adjustment_history.group_inventory_adjustment_approver"/>
+              groups="sng_inventario_movil.group_responsable,stock_adjustment_approval.group_stock_adjustment_approver"/>
 
     <record id="view_sng_inventario_dispositivo_list" model="ir.ui.view">
         <field name="name">sng.inventario.dispositivo.list</field>

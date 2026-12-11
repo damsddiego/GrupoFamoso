@@ -23,7 +23,9 @@ class SngInventarioDispositivo(models.Model):
     codigo = fields.Char("Código de la instalación", required=True, readonly=True, copy=False, index=True)
     active = fields.Boolean("Activa", default=True,
                             help="Una tableta archivada no puede enviar lecturas.")
-    company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company)
+    # Vacía: la tableta cuenta en todas las compañías (las registra un usuario
+    # compartido, que no elige compañía).
+    company_id = fields.Many2one("res.company", string="Compañía")
     fecha_registro = fields.Datetime("Registrada", readonly=True, default=fields.Datetime.now)
     ultima_conexion = fields.Datetime("Última conexión", readonly=True)
     version_app = fields.Char("Versión de la app", readonly=True)
@@ -97,8 +99,7 @@ class SngInventarioDispositivo(models.Model):
         if not dispositivo:
             if not nombre:
                 raise UserError(_("Indique el nombre de esta tableta."))
-            dispositivo = Dispositivo.create(dict(vals, codigo=codigo, name=nombre,
-                                                  company_id=self.env.company.id))
+            dispositivo = Dispositivo.create(dict(vals, codigo=codigo, name=nombre))
         else:
             if not dispositivo.active:
                 raise AccessError(_("La tableta «%s» está desactivada en Odoo.", dispositivo.name))

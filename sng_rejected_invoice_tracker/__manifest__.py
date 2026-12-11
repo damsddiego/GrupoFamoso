@@ -1,6 +1,6 @@
 {
     'name': 'Rejected Invoice Tracker - Hacienda CR',
-    'version': '18.0.2.1.0',
+    'version': '18.0.2.2.0',
     'category': 'Accounting/Accounting',
     'summary': 'Track rejected electronic invoices and credit notes, and their replacement history for Hacienda CR',
     'description': """
@@ -18,6 +18,7 @@
         - Dedicated view for rejected documents with replacement status
         - Chatter notifications on both rejected and replacement documents
         - Filter by document type (invoice / credit note)
+        - Optional per company: cancel the rejected document once its replacement is accepted
 
         **Replacement History:**
         - Each rejected document can have multiple replacement attempts
@@ -38,6 +39,7 @@
         'security/ir.rule.xml',
         'security/ir.model.access.csv',
         'views/account_move_views.xml',
+        'views/res_company_views.xml',
         'wizard/link_replacement_wizard_view.xml',
         'views/rejected_invoice_menus.xml',
     ],

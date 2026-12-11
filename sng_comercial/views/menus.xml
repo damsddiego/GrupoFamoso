@@ -16,6 +16,9 @@
     <menuitem id="menu_sng_comercial_sell_wizard" name="Descargar Excel"
               parent="menu_sng_comercial_reportes"
               action="action_sng_comercial_sell_wizard" sequence="30"/>
+    <menuitem id="menu_sng_comercial_ventas_marca_wizard" name="Ventas por marca (Excel)"
+              parent="menu_sng_comercial_reportes"
+              action="action_sng_comercial_ventas_marca_wizard" sequence="40"/>
 
     <menuitem id="menu_sng_comercial_config" name="Configuración"
               parent="menu_sng_comercial_root"

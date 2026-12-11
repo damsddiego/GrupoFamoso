@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Zonas -->
+    <record id="view_sng_visita_zona_list" model="ir.ui.view">
+        <field name="name">sng.visita.zona.list</field>
+        <field name="model">sng.visita.zona</field>
+        <field name="arch" type="xml">
+            <list string="Zonas de visita" editable="bottom">
+                <field name="name"/>
+                <field name="route_ids" widget="many2many_tags"/>
+                <field name="active" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sng_visita_zona_search" model="ir.ui.view">
+        <field name="name">sng.visita.zona.search</field>
+        <field name="model">sng.visita.zona</field>
+        <field name="arch" type="xml">
+            <search string="Zonas de visita">
+                <field name="name"/>
+                <field name="route_ids"/>
+                <filter name="archivadas" string="Archivadas" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_sng_visita_zona" model="ir.actions.act_window">
+        <field name="name">Zonas de visita</field>
+        <field name="res_model">sng.visita.zona</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Crear una zona</p>
+            <p>Una zona agrupa las rutas de clientes que el agente recorre en
+               una semana del cronograma (por ejemplo, ZONA SUR).</p>
+        </field>
+    </record>
+
+    <!-- Cronograma: una fila por agente, igual que el Excel de rutas -->
+    <record id="view_sng_visita_cronograma_list" model="ir.ui.view">
+        <field name="name">sng.visita.cronograma.list</field>
+        <field name="model">sng.visita.cronograma</field>
+        <field name="arch" type="xml">
+            <list string="Cronograma de visitas" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="vendedor_id"/>
+                <field name="zona_semana_1"/>
+                <field name="zona_semana_2"/>
+                <field name="zona_semana_3"/>
+                <field name="zona_semana_4"/>
+                <field name="active" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sng_visita_cronograma_search" model="ir.ui.view">
+        <field name="name">sng.visita.cronograma.search</field>
+        <field name="model">sng.visita.cronograma</field>
+        <field name="arch" type="xml">
+            <search string="Cronograma de visitas">
+                <field name="vendedor_id"/>
+                <field name="company_id"/>
+                <filter name="archivados" string="Archivados" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Agrupar por">
+                    <filter name="group_company" string="Compañía" context="{'group_by': 'company_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_sng_visita_cronograma" model="ir.actions.act_window">
+        <field name="name">Cronograma de visitas</field>
+        <field name="res_model">sng.visita.cronograma</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'search_default_group_company': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Cargar el cronograma</p>
+            <p>Una fila por agente con la zona que recorre en la semana 1, 2,
+               3 y 4 del mes. Cada domingo los clientes de la zona que no se
+               visitaron pasan a Seguimiento Televentas. La semana 5 repite la
+               zona de la semana 1.</p>
+        </field>
+    </record>
+
+    <!-- Asistente: pasar a televentas los no visitados de una semana -->
+    <record id="view_sng_visita_cronograma_generar_wizard_form" model="ir.ui.view">
+        <field name="name">sng.visita.cronograma.generar.wizard.form</field>
+        <field name="model">sng.visita.cronograma.generar.wizard</field>
+        <field name="arch" type="xml">
+            <form string="No visitados a televentas">
+                <p class="text-muted">
+                    Revisa el cronograma de la semana elegida y crea un seguimiento
+                    de televentas para cada cliente que tocaba visitar y no tiene
+                    visita registrada en la app. No duplica: un cliente con un
+                    seguimiento pendiente se omite.
+                </p>
+                <group>
+                    <field name="fecha"/>
+                    <field name="lunes"/>
+                    <field name="domingo"/>
+                    <field name="numero_semana"/>
+                </group>
+                <footer>
+                    <button name="action_generar" type="object" string="Generar seguimientos"
+                            class="btn-primary"/>
+                    <button string="Cancelar" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sng_visita_cronograma_generar_wizard" model="ir.actions.act_window">
+        <field name="name">No visitados a televentas</field>
+        <field name="res_model">sng.visita.cronograma.generar.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

@@ -63,7 +63,26 @@ de clientes al confirmar cualquier nota de crédito sobre una factura
 despachada. Los campos `return_location_id` y `stock_return_picking_id` se
 conservan para esas notas de crédito y para las que genera `sng_return`.
 Pasar a borrador o cancelar una de esas notas de crédito cancela su recepción
-pendiente; si la recepción ya está validada, se bloquea.
+pendiente; si la recepción ya está validada, se bloquea, porque esa mercadería
+ya entró a bodega y quedaría sin nota de crédito que la respalde. Hay dos
+salidas:
+
+- Bodega devuelve la recepción completa (botón «Devolver»); con eso la nota de
+  crédito ya se puede anular.
+- La nota de crédito fue **rechazada por Hacienda** y ya existe la que la
+  reemplaza: otra nota de crédito de cliente confirmada y no rechazada sobre la
+  misma factura (por `reversed_entry_id` o por `invoice_id`, la referencia
+  electrónica), sin devolución ni recepción propias. En ese caso la rechazada
+  se puede pasar a borrador y cancelar, y su recepción (`stock_return_picking_id`
+  y `return_location_id`) pasa a la nota de crédito de reemplazo, que desde ese
+  momento es la que queda protegida. El traslado se anota en el historial de
+  las dos. Sin reemplazo confirmado sigue bloqueada, y el mensaje lo indica.
+
+La lógica está en `models/account_move.py`: `_sng_check_recepciones_anteriores`
+(el bloqueo), `_sng_nc_de_reemplazo` (cómo se reconoce el reemplazo) y
+`_sng_pasar_recepciones_al_reemplazo` (el traslado), llamados desde
+`button_draft` y `button_cancel`. Las pruebas están en
+`tests/test_nc_control.py`, sección B1.
 
 ## Installation
 

@@ -3,6 +3,8 @@ import base64
 import logging
 import xml.etree.ElementTree as ET
 
+from markupsafe import Markup
+
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
@@ -324,6 +326,8 @@ class AccountMove(models.Model):
             )
 
         (replacement_receivable | payment_amls).reconcile()
+        # Sin pagos encima, la rechazada ya puede cancelarse sola.
+        self._sng_cancelar_rechazada_reemplazada()
 
         payment_count = len(payment_amls.mapped("move_id.origin_payment_id"))
         return {
@@ -338,6 +342,171 @@ class AccountMove(models.Model):
                 "sticky": False,
             },
         }
+
+    # -------------------------------------------------------------------------
+    # CANCELADO AUTOMATICO AL ACEPTARSE EL REEMPLAZO
+    # -------------------------------------------------------------------------
+
+    def _sng_reemplazo_valido(self):
+        """Reemplazo vigente ya válido: confirmado y aceptado por Hacienda, o no electrónico."""
+        self.ensure_one()
+        reemplazo = self.rejected_invoice_history_ids.filtered("is_current")[:1].replacement_invoice_id
+        if reemplazo.state == "posted" and (
+            reemplazo.state_tributacion == "aceptado" or reemplazo.tipo_documento == "disabled"
+        ):
+            return reemplazo
+        return self.browse()
+
+    def _sng_trasladar_aplicacion_nc(self, reemplazo):
+        """Pasa a la nota de crédito de reemplazo lo que la rechazada tenía aplicado.
+
+        Una nota de crédito queda aplicada a su factura al confirmarse, antes de
+        que Hacienda responda. La de reemplazo acredita lo mismo, así que hereda
+        esa aplicación; sin esto la factura volvería a quedar con saldo.
+        Devuelve los documentos a los que quedó aplicado el reemplazo.
+        """
+        self.ensure_one()
+        lineas = self.line_ids.filtered(
+            lambda line: line.account_id.account_type == "asset_receivable"
+        )
+        parciales = lineas.matched_debit_ids | lineas.matched_credit_ids
+        if self.move_type != "out_refund" or not parciales:
+            return self.browse()
+        contrapartes = (parciales.debit_move_id | parciales.credit_move_id) - lineas
+        destino = reemplazo.line_ids.filtered(
+            lambda line: line.account_id in lineas.account_id and not line.reconciled
+        )
+        aplicado = sum(parciales.mapped("amount"))
+        disponible = abs(sum(destino.mapped("amount_residual")))
+        if (
+            reemplazo.move_type != self.move_type
+            or reemplazo.commercial_partner_id != self.commercial_partner_id
+            or reemplazo.currency_id != self.currency_id
+            or self.company_currency_id.compare_amounts(disponible, aplicado) < 0
+        ):
+            raise UserError(_(
+                "Lo aplicado a este documento (%(aplicado)s) no se puede pasar al "
+                "reemplazo %(reemplazo)s: no es del mismo cliente o moneda, o no tiene "
+                "saldo suficiente (%(disponible)s)."
+            ) % {
+                "aplicado": aplicado,
+                "reemplazo": reemplazo.name,
+                "disponible": disponible,
+            })
+        parciales.unlink()
+        (destino | contrapartes).reconcile()
+        return contrapartes.move_id
+
+    def _sng_bloqueos_cancelar_rechazada(self):
+        """Motivos por los que cancelar el rechazado desharía algo; vacío = se puede cancelar.
+
+        Cancelar pasa por borrador y eso rompe las conciliaciones: un documento
+        con pagos u otros documentos aplicados se deja para revisión manual. Solo
+        cuenta el saldo por cobrar; la línea de impuesto que Odoo concilia entre
+        una factura y su reversión se suelta al cancelar, igual que a mano.
+        """
+        self.ensure_one()
+        bloqueos = []
+        conciliadas = self.line_ids.filtered(
+            lambda line: line.account_id.account_type in ("asset_receivable", "liability_payable")
+            and (line.matched_debit_ids or line.matched_credit_ids)
+        )
+        if conciliadas or (self.payment_state and self.payment_state != "not_paid"):
+            bloqueos.append(_(
+                "Tiene pagos o documentos aplicados. Trasládelos al reemplazo "
+                "(botón «Trasladar pagos al reemplazo») o desaplíquelos."
+            ))
+        fechas_bloqueo = self._get_violated_lock_dates(
+            self.invoice_date or self.date, self._affect_tax_report()
+        )
+        if fechas_bloqueo:
+            bloqueos.append(
+                _("Su fecha cae en un período bloqueado (%s).")
+                % ", ".join(str(fecha) for fecha, _dummy in fechas_bloqueo)
+            )
+        return bloqueos
+
+    def _sng_actividad_cancelar_rechazada(self, reemplazo, bloqueos):
+        """Pendiente para quien hizo el reemplazo cuando el rechazado no se pudo cancelar."""
+        self.ensure_one()
+        historial = self.rejected_invoice_history_ids.filtered("is_current")[:1]
+        user = historial.linked_by_user_id or self.invoice_user_id or self.create_uid
+        note = Markup("<p>%s</p><ul>%s</ul>") % (
+            _(
+                "Hacienda aceptó el reemplazo %s, pero este documento rechazado no se "
+                "pudo cancelar automáticamente:"
+            ) % (reemplazo.name or reemplazo.display_name),
+            Markup("").join(Markup("<li>%s</li>") % bloqueo for bloqueo in bloqueos),
+        )
+        # Un pendiente que falla no debe tumbar el cron de Hacienda.
+        try:
+            with self.env.cr.savepoint():
+                self.activity_schedule(
+                    "mail.mail_activity_data_todo",
+                    summary=_("Documento rechazado con reemplazo aceptado: cancelar"),
+                    note=note,
+                    user_id=user.id,
+                )
+        except Exception as error:
+            _logger.warning(
+                "No se pudo crear la actividad de cancelación en %s: %s", self.name, error
+            )
+
+    def _sng_cancelar_rechazada_reemplazada(self):
+        """Cancela el documento rechazado cuyo reemplazo ya es válido.
+
+        Solo si la compañía lo activó. Lo que tenga pagos o conciliaciones queda
+        como está y se deja una actividad.
+        """
+        for move in self:
+            if not move.company_id.sng_cancelar_rechazada_reemplazada:
+                continue
+            if move.state not in ("posted", "draft") or not (
+                move.move_type in self._REJECTED_MOVE_TYPES
+                and (move.state_tributacion == "rechazado" or move.einvoice_had_rejection)
+            ):
+                continue
+            reemplazo = move._sng_reemplazo_valido()
+            if not reemplazo:
+                continue
+
+            # Todo o nada: si no se puede cancelar, tampoco se mueve lo aplicado.
+            # El savepoint evita además que un fallo aquí arrastre al cron de
+            # Hacienda, que sigue con otros documentos.
+            try:
+                with self.env.cr.savepoint():
+                    trasladado = move._sng_trasladar_aplicacion_nc(reemplazo)
+                    bloqueos = move._sng_bloqueos_cancelar_rechazada()
+                    if bloqueos:
+                        raise UserError("\n".join(bloqueos))
+                    move.button_cancel()
+            except Exception as error:
+                _logger.info(
+                    "Rechazado %s no cancelado al aceptarse %s: %s",
+                    move.name, reemplazo.name, error,
+                )
+                move._sng_actividad_cancelar_rechazada(reemplazo, str(error).split("\n"))
+                continue
+
+            _logger.info(
+                "Rechazado %s cancelado: su reemplazo %s ya es válido", move.name, reemplazo.name
+            )
+            nota = _(
+                "Documento cancelado automáticamente: Hacienda lo rechazó y su "
+                "reemplazo %s ya fue aceptado."
+            ) % (reemplazo.name or reemplazo.display_name)
+            if trasladado:
+                nota += " " + _("Lo que tenía aplicado pasó al reemplazo: %s.") % ", ".join(
+                    trasladado.mapped("name")
+                )
+                reemplazo.message_post(body=_(
+                    "Hereda la aplicación de %(rechazada)s, rechazada por Hacienda y "
+                    "cancelada: %(documentos)s."
+                ) % {
+                    "rechazada": move.name,
+                    "documentos": ", ".join(trasladado.mapped("name")),
+                })
+            move.message_post(body=nota)
 
     # -------------------------------------------------------------------------
     # CRUD OVERRIDES
@@ -360,6 +529,9 @@ class AccountMove(models.Model):
                     history.with_context(skip_current_flag_update=True).write({
                         "state": mapped_state,
                     })
+                if new_state == "aceptado":
+                    history.filtered("is_current").rejected_invoice_id \
+                        ._sng_cancelar_rechazada_reemplazada()
         return res
 
     # -------------------------------------------------------------------------

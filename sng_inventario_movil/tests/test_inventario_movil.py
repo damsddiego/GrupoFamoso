@@ -41,8 +41,12 @@ class TestInventarioMovil(TransactionCase):
         cls.responsable = usuario("timv_responsable", ["sng_inventario_movil.group_responsable"])
         cls.gerente = usuario("timv_gerente", [
             "sng_inventario_movil.group_responsable", "stock.group_stock_manager",
-            "sng_inventory_adjustment_history.group_inventory_adjustment_approver",
+            "stock_adjustment_approval.group_stock_adjustment_approver",
         ])
+        cls.gerente2 = usuario("timv_gerente2", [
+            "stock_adjustment_approval.group_stock_adjustment_approver"])
+        cls.solicitante = usuario("timv_solicitante", [
+            "stock_adjustment_approval.group_stock_adjustment_requester"])
         Dispositivo = cls.env["sng.inventario.dispositivo"].with_user(cls.bodega)
         cls.t1, cls.t2, cls.t3 = (str(uuid.uuid4()) for _ in range(3))
         for codigo, nombre in ((cls.t1, "Tableta 1"), (cls.t2, "Tableta 2"), (cls.t3, "Tableta 3")):
@@ -283,6 +287,207 @@ class TestInventarioMovil(TransactionCase):
         with self.assertRaises(AccessError):
             sesion.with_user(self.gerente).action_aplicar_ajuste()
 
+    def test_responsable_no_aplica(self):
+        """Quien dirige la sesión puede corregir cantidades: no la aplica él mismo."""
+        sesion = self.env["sng.inventario.sesion"].with_user(self.gerente).create({
+            "warehouse_id": self.warehouse.id, "location_id": self.stock.id, "tipo": "parcial"})
+        sesion.action_iniciar_conteo()
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        sesion.action_cerrar_conteo()
+        if sesion.state == "reconteo":
+            sesion.action_cerrar_reconteo()
+        with self.assertRaisesRegex(AccessError, "Otra persona"):
+            sesion.action_aplicar_ajuste()
+        sesion.with_user(self.gerente2).action_aplicar_ajuste()
+        self.assertEqual(sesion.state, "aplicado")
+        self.assertEqual(sesion.aplicado_por_id, self.gerente2)
+
+    def test_quien_corrige_no_aplica(self):
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        self._cerrar_todo(sesion)
+        linea = self._linea(sesion, self.taza)
+        linea.with_user(self.gerente).qty_final = 9
+        self.assertEqual(linea.corregido_por_id, self.gerente)
+        with self.assertRaisesRegex(AccessError, "Otra persona"):
+            sesion.with_user(self.gerente).action_aplicar_ajuste()
+        sesion.with_user(self.gerente2).action_aplicar_ajuste()
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(self.taza, self.stock, strict=True), 9)
+
+    def test_contexto_falsificado_no_escribe_lineas(self):
+        """La marca de escritura interna no se puede mandar por la API."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        self._cerrar_todo(sesion)
+        linea = self._linea(sesion, self.taza).with_user(self.responsable).with_context(
+            sng_inventario_sistema=True)
+        with self.assertRaises(AccessError):
+            linea.write({"teorica_ref": 0})
+        linea.write({"qty_final": 9})
+        self.assertEqual(linea.corregido_por_id, self.responsable)
+
+    def test_sesion_no_se_reabre_por_escritura(self):
+        """El estado y los datos de control solo cambian con los botones."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        with self.assertRaises(UserError):
+            sesion.with_user(self.responsable).write({"tipo": "total"})
+        self._cerrar_todo(sesion)
+        with self.assertRaises(UserError):
+            sesion.with_user(self.responsable).write({"responsable_id": self.gerente2.id})
+        sesion.with_user(self.gerente).action_aplicar_ajuste()
+        for usuario in (self.gerente, self.gerente2, self.responsable):
+            with self.assertRaises(AccessError):
+                sesion.with_user(usuario).with_context(sng_inventario_sistema=True).write({"state": "revision"})
+        self.assertEqual(sesion.state, "aplicado")
+        nueva = self.env["sng.inventario.sesion"].with_user(self.responsable).create({
+            "warehouse_id": self.warehouse.id, "location_id": self.estante.id,
+            "state": "revision", "aplicado_por_id": self.gerente.id})
+        self.assertEqual(nueva.state, "borrador")
+        self.assertFalse(nueva.aplicado_por_id)
+
+    def test_quien_dirige_sesion_ajena_no_aplica(self):
+        """No basta con no ser el responsable: quien inicia o cierra tampoco aplica."""
+        sesion = self.env["sng.inventario.sesion"].with_user(self.responsable).create({
+            "warehouse_id": self.warehouse.id, "location_id": self.stock.id})
+        como_gerente = sesion.with_user(self.gerente)
+        como_gerente.action_iniciar_conteo()
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 10), self._lectura(self.iman, 4),
+                                          self._lectura(self.llavero, 5, ubicacion=self.estante)])
+        como_gerente.action_cerrar_conteo()
+        self.assertEqual(sesion.state, "revision")
+        self.assertIn(self.gerente, sesion.participante_ids)
+        with self.assertRaisesRegex(AccessError, "Otra persona"):
+            como_gerente.action_aplicar_ajuste()
+        sesion.with_user(self.gerente2).action_aplicar_ajuste()
+        self.assertEqual(sesion.state, "aplicado")
+
+    def test_ajuste_por_fuera_de_lo_contado_bloquea(self):
+        """Una solicitud aprobada sobre algo ya contado se sumaría a la
+        diferencia del conteo; lo que la sesión no contó sí se puede ajustar."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+
+        def solicitud(producto):
+            s = self.env["stock.adjustment.request"].with_user(self.solicitante).create({
+                "reason": "Prueba", "line_ids": [Command.create({
+                    "product_id": producto.id, "location_id": self.stock.id, "adjustment_quantity": -2})],
+            })
+            s.action_submit()
+            return s.with_user(self.gerente2)
+        de_taza, de_iman = solicitud(self.taza), solicitud(self.iman)
+        with self.assertRaisesRegex(UserError, sesion.name):
+            de_taza.action_approve()
+        de_iman.action_approve()
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(self.iman, self.stock, strict=True), 2)
+        sesion.with_user(self.responsable).action_cancelar()
+        de_taza.action_approve()
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(self.taza, self.stock, strict=True), 8)
+
+    def test_tableta_sirve_a_todas_las_companias(self):
+        """Las tabletas las registra un usuario compartido: no quedan atadas a
+        su compañía por defecto."""
+        self.assertFalse(self.tableta[self.t1].company_id)
+        otra = self.env["res.company"].create({"name": "Otra compañía TIMV"})
+        self.responsable.write({"company_ids": [Command.link(otra.id)]})
+        tabletas = self.env["sng.inventario.dispositivo"].with_user(self.responsable).with_context(
+            allowed_company_ids=otra.ids).search([("codigo", "=", self.t1)])
+        self.assertEqual(tabletas.name, "Tableta 1")
+
+    def test_archivado_con_existencia_se_puede_contar(self):
+        """Un producto archivado que todavía tiene existencia entra al catálogo:
+        si no, en un inventario total quedaría en cero sin poder contarlo."""
+        self.iman.active = False
+        self.llavero.active = False
+        self.env["stock.quant"]._update_available_quantity(self.llavero, self.estante, -5)
+        sesion = self._sesion()
+        ids = [p["id"] for p in self._api().app_catalogo(sesion.id, self.t1)["productos"]]
+        self.assertIn(self.iman.id, ids)
+        self.assertNotIn(self.llavero.id, ids)
+
+    def test_aplicar_no_abre_ajuste_directo(self):
+        """Aplicar una sesión no le deja al aprobador cambiar cantidades por fuera."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        self._cerrar_todo(sesion)
+        sesion.with_user(self.gerente).action_aplicar_ajuste()
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(self.taza, self.stock, strict=True), 8)
+        quant = self.env["stock.quant"]._gather(self.iman, self.stock, strict=True)
+        quant.inventory_quantity = 1
+        with self.assertRaises(AccessError):
+            quant.with_user(self.gerente)._apply_inventory()
+
+    def test_solicitud_enviada_bloquea(self):
+        """Una solicitud de ajuste enviada sobre el mismo producto se aplicaría
+        además del conteo; en borrador o cancelada no estorba."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8)])
+        self._cerrar_todo(sesion)
+        solicitud = self.env["stock.adjustment.request"].with_user(self.solicitante).create({
+            "reason": "Prueba", "line_ids": [Command.create({
+                "product_id": self.taza.id, "location_id": self.stock.id, "adjustment_quantity": -1})],
+        })
+        solicitud.action_submit()
+        with self.assertRaisesRegex(UserError, "solicitud de ajuste %s" % solicitud.name):
+            sesion.with_user(self.gerente).action_aplicar_ajuste()
+        solicitud.action_cancel()
+        sesion.with_user(self.gerente).action_aplicar_ajuste()
+        self.assertEqual(sesion.state, "aplicado")
+
+    def test_ajuste_que_deja_negativo_no_aplica_a_medias(self):
+        self.env.company.no_negative_stock = True
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8), self._lectura(self.iman, 3)])  # -2 y -1
+        self.env["stock.quant"]._update_available_quantity(self.taza, self.stock, -9)  # queda 1
+        self._cerrar_todo(sesion)
+        with self.assertRaises(UserError):
+            sesion.with_user(self.gerente).action_aplicar_ajuste()
+        self.assertEqual(sesion.state, "revision")
+        self.assertFalse(sesion.move_ids)
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(self.iman, self.stock, strict=True), 4)
+
+    def _producto_con_lote(self):
+        producto = self.env["product.product"].create({
+            "name": "Llanta con lote", "default_code": "99900004", "is_storable": True,
+            "tracking": "lot", "standard_price": 2000,
+        })
+        lote = self.env["stock.lot"].create({"name": "L-TIMV", "product_id": producto.id})
+        self.env["stock.quant"]._update_available_quantity(producto, self.stock, 6, lot_id=lote)
+        return producto, lote
+
+    def test_producto_con_lote_queda_fuera(self):
+        """Lo que lleva lote no se cuenta con la app: ni se ofrece, ni se
+        acepta, ni cuenta como faltante en un inventario total."""
+        producto, lote = self._producto_con_lote()
+        sesion = self._sesion()
+        catalogo = self._api().app_catalogo(sesion.id, self.t1)
+        self.assertNotIn(producto.id, [p["id"] for p in catalogo["productos"]])
+        res = self._registrar(sesion, self.t1, [
+            self._lectura(producto, 2), self._lectura(self.taza, 10), self._lectura(self.iman, 4),
+            self._lectura(self.llavero, 5, ubicacion=self.estante),
+        ])
+        self.assertEqual(len(res["aceptadas"]), 3)
+        self.assertIn("lleva lote", res["rechazadas"][0]["motivo"])
+        self.assertFalse(self.env["sng.inventario.avance"].search(
+            [("sesion_id", "=", sesion.id), ("product_id", "=", producto.id)]))
+        self._cerrar_todo(sesion)
+        self.assertEqual(sesion.state, "revision")
+        self.assertFalse(self._linea(sesion, producto))
+        sesion.with_user(self.gerente).action_aplicar_ajuste()
+        self.assertEqual(self.env["stock.quant"]._get_available_quantity(
+            producto, self.stock, lot_id=lote, strict=True), 6)
+
+    def test_producto_que_pasa_a_lote_no_se_ajusta(self):
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [self._lectura(self.taza, 8), self._lectura(self.iman, 3)])
+        self._cerrar_todo(sesion)
+        self.iman.tracking = "lot"
+        sesion.with_user(self.gerente).action_aplicar_ajuste()
+        self.assertEqual(sesion.state, "aplicado")
+        self.assertEqual(sesion.move_ids.product_id, self.taza)
+        self.assertEqual(sum(self.env["stock.quant"]._gather(self.iman, self.stock).mapped("quantity")), 4)
+        self.assertIn(self.iman.display_name, sesion.message_ids[0].body)
+
     def test_avance_en_vivo(self):
         sesion = self._sesion()
         self._registrar(sesion, self.t1, [self._lectura(self.taza, 6), self._lectura(self.taza, 2)])  # 8 de 10
@@ -353,3 +558,16 @@ class TestInventarioMovil(TransactionCase):
         sesion.with_user(self.responsable).action_guardar_codigos()
         self.assertEqual(self.taza.barcode, "9990000000013")
         self.assertFalse(self.llavero.barcode, "Dos códigos distintos: no se adivina")
+
+    def test_guardar_codigos_no_copia_la_referencia(self):
+        """Sin etiquetas se cuenta escribiendo la referencia interna: eso no es
+        un código de barras y no debe ocupar el campo."""
+        sesion = self._sesion(tipo="parcial")
+        self._registrar(sesion, self.t1, [
+            self._lectura(self.taza, 1),   # identificado por su referencia
+            self._lectura(self.iman, 1, codigo="7501234567890", coincidencia="manual"),
+        ])
+        self._cerrar_todo(sesion)
+        sesion.with_user(self.responsable).action_guardar_codigos()
+        self.assertFalse(self.taza.barcode)
+        self.assertEqual(self.iman.barcode, "7501234567890")

@@ -8,6 +8,7 @@ ROLES = [
     ('pilar', 'Pilar'),
     ('base', 'Base'),
     ('volumen', 'Volumen'),
+    ('marca', 'Marca'),
 ]
 
 
@@ -17,8 +18,9 @@ class ProductAttribute(models.Model):
     sng_comercial_rol = fields.Selection(
         ROLES, string='Uso en reportes comerciales', copy=False, index=True,
         help='Indica a la app Comercial qué atributo clasifica los productos por '
-             'pilar, por base o por volumen. Solo puede haber un atributo por uso. '
-             'Los productos con valor en el atributo de pilar entran a los reportes.')
+             'pilar, por base, por volumen o por marca. Solo puede haber un atributo por uso. '
+             'Los productos con valor en el atributo de pilar entran al Sell in / Sell out; '
+             'el de marca agrupa el reporte de ventas por marca.')
 
     @api.constrains('sng_comercial_rol')
     def _check_sng_comercial_rol(self):

@@ -33,7 +33,9 @@ class ProductTemplate(models.Model):
             valores = {'pilar': Value, 'base': Value, 'volumen': Value}
             for line in template.attribute_line_ids:
                 rol = line.attribute_id.sng_comercial_rol
-                if rol and not valores[rol]:
+                # La marca no se guarda aquí: el reporte de ventas por marca la
+                # lee de la variante (el atributo de marca puede crear variantes).
+                if rol in valores and not valores[rol]:
                     # Con varios valores en la línea manda el primero.
                     valores[rol] = line.value_ids[:1]
             template.sng_pilar_id = valores['pilar']

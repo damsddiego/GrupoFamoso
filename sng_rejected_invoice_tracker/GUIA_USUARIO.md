@@ -96,6 +96,23 @@ Debajo de los botones se muestra la tabla de historial con todos los intentos, i
 
 ---
 
+## Cancelación automática del documento rechazado
+
+Si la compañía tiene activado **«Cancelar la rechazada cuando se acepte su reemplazo»**, no hace falta cancelar el documento rechazado a mano: el sistema lo cancela cuando Hacienda acepta el reemplazo.
+
+| Situación del rechazado | Qué pasa cuando Hacienda acepta el reemplazo |
+|-------------------------|----------------------------------------------|
+| Sin pagos ni documentos aplicados | Se cancela solo |
+| Nota de crédito aplicada a una factura | La aplicación pasa a la nota de crédito de reemplazo y la rechazada se cancela |
+| Factura con pagos aplicados | No se cancela. Use **Trasladar Pagos al Reemplazo**; al terminar, se cancela sola |
+| Factura con una nota de crédito aplicada, o fecha en período bloqueado | No se cancela. Queda una actividad para revisarlo |
+
+Cuando no se puede cancelar, quien hizo el reemplazo recibe la actividad **«Documento rechazado con reemplazo aceptado: cancelar»** con el motivo. En el historial del documento rechazado queda anotada la cancelación automática.
+
+> Solo aplica a reemplazos hechos con **Crear Factura de Reemplazo** o **Vincular Factura Existente**. Si el documento nuevo se hizo por fuera, vincúlelo para que el rechazado se cancele.
+
+---
+
 ## Múltiples intentos
 
 Si el primer reemplazo también es rechazado por Hacienda, puede crear otro intento:

@@ -3,6 +3,8 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import float_is_zero
 
+from .sng_inventario_sesion import INTERNO
+
 # Lo único que el responsable corrige a mano en revisión; el resto lo
 # calcula el servidor a partir de las lecturas.
 CAMPOS_EDITABLES = {"qty_final", "nota"}
@@ -60,6 +62,7 @@ class SngInventarioLinea(models.Model):
         "Valor sobrante", currency_field="currency_id", compute="_compute_diferencia", store=True)
     con_diferencia = fields.Boolean("Con diferencia", compute="_compute_diferencia", store=True)
     ajuste_manual = fields.Boolean("Corregido a mano", readonly=True)
+    corregido_por_id = fields.Many2one("res.users", string="Corregido por", readonly=True)
     nota = fields.Char("Nota")
     contador_ids = fields.Many2many(
         "res.users", "sng_inv_linea_contador_rel", "linea_id", "user_id",
@@ -96,13 +99,17 @@ class SngInventarioLinea(models.Model):
         self.ensure_one()
         return float_is_zero(self.diferencia, precision_rounding=self.product_uom_id.rounding or 0.01)
 
+    def _interno(self):
+        """El mismo recordset para las escrituras del flujo (ver INTERNO)."""
+        return self.sudo().with_context(sng_inventario_sistema=INTERNO)
+
     def write(self, vals):
-        if not self.env.context.get("sng_inventario_sistema"):
+        if self.env.context.get("sng_inventario_sistema") is not INTERNO:
             if set(vals) - CAMPOS_EDITABLES:
                 raise AccessError(_("Las cantidades del conteo las calcula el servidor."))
             if "qty_final" in vals:
                 if any(linea.state != "revision" for linea in self):
                     raise UserError(_("La cantidad final solo se corrige en revisión."))
-                vals = dict(vals, ajuste_manual=True)
-                return super(SngInventarioLinea, self.with_context(sng_inventario_sistema=True)).write(vals)
+                vals = dict(vals, ajuste_manual=True, corregido_por_id=self.env.uid)
+                return super(SngInventarioLinea, self.with_context(sng_inventario_sistema=INTERNO)).write(vals)
         return super().write(vals)
